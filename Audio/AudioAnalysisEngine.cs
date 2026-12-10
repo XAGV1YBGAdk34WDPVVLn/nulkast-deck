@@ -108,6 +108,8 @@ public class AudioAnalysisEngine : IDisposable
     private float _rollingKickFlux = 0.02f;
     private float _rollingSnareFlux = 0.02f;
     private float _rollingHatFlux = 0.02f;
+    private float _prevRawSub;
+    private float _slowRawSub = 0.005f;
     private float _kickPulse, _snarePulse, _hatPulse;
     private DateTime _lastKickTime = DateTime.MinValue;
     private DateTime _lastSnareTime = DateTime.MinValue;
@@ -433,6 +435,8 @@ public class AudioAnalysisEngine : IDisposable
         float bassSum = 0f, midSum = 0f, highSum = 0f;
         int bassCount = 0, midCount = 0, highCount = 0;
 
+        float rawSubSum = 0f;
+        int rawSubCount = 0;
         float kickFluxSum = 0f, snareFluxSum = 0f, hatFluxSum = 0f;
         int kickFluxCount = 0, snareFluxCount = 0, hatFluxCount = 0;
         float centroidNum = 0f, centroidDen = 0f;
@@ -485,7 +489,15 @@ public class AudioAnalysisEngine : IDisposable
 
             float activeVal = ApplyEqToVisuals ? normPost : normRaw;
 
-            // Linear perceptual amplitude (uncompressed, unlike dB RTA) for true musical energy & drum onset detection
+            // Pure PRE-EQ, UN-GAINED raw sub-bass (35-95 Hz) for rock-solid drum kick detection
+            // Completely immune to EQ presets (e.g. Bass Boost +13dB) and Visual Gain slider!
+            if (fCenter >= 35.0 && fCenter <= 95.0)
+            {
+                rawSubSum += maxMidMag;
+                rawSubCount++;
+            }
+
+            // Linear perceptual amplitude (uncompressed, unlike dB RTA) for true musical energy & snare/hat detection
             float linBase = maxMidMag * (ApplyEqToVisuals ? (float)eqLinear : 1f) * gain;
             float bandBoost = fCenter <= 135.0 ? 15.0f : (fCenter <= 2800.0 ? 26.0f : 42.0f);
             float linearVal = Math.Clamp(linBase * bandBoost, 0f, 1.8f);
@@ -573,8 +585,31 @@ public class AudioAnalysisEngine : IDisposable
             : 0.15f;
         _smoothedStereoWidth += (rawStereo - _smoothedStereoWidth) * 0.16f;
 
-        // 3-Band Linear Spectral Flux Onset Detection (Kick / Snare / Hi-Hat)
+        // Pure PRE-EQ, UN-GAINED Hard-Kick Detector (35-95 Hz):
+        // Immune to EQ Bass Boost presets, Visual Gain slider, ambient noise, and slow synth swells!
         DateTime nowUtc = DateTime.UtcNow;
+        float rawSub = rawSubCount > 0 ? rawSubSum / rawSubCount : 0f;
+        float rawSubJump = Math.Max(0f, rawSub - _prevRawSub);
+        _prevRawSub = rawSub;
+        _slowRawSub = _slowRawSub * 0.94f + rawSub * 0.06f;
+
+        float kickRatioThresh = Math.Clamp(2.25f - beatSensitivity * 0.50f, 1.35f, 2.15f);
+        bool isKick = false;
+        if (rawSub >= 0.022f &&
+            rawSubJump >= 0.0085f &&
+            rawSub > Math.Max(0.022f, _slowRawSub * kickRatioThresh) &&
+            (nowUtc - _lastKickTime).TotalMilliseconds > 180)
+        {
+            isKick = true;
+            _lastKickTime = nowUtc;
+            _kickPulse = Math.Clamp(0.60f + (rawSubJump / 0.015f) * 0.55f * beatSensitivity, 0.60f, 1.40f);
+        }
+        else
+        {
+            _kickPulse *= 0.78f;
+        }
+
+        // Snare & Hi-Hat Linear Spectral Flux Onset Detection
         float kickFlux = kickFluxCount > 0 ? kickFluxSum / kickFluxCount : 0f;
         float snareFlux = snareFluxCount > 0 ? snareFluxSum / snareFluxCount : 0f;
         float hatFlux = hatFluxCount > 0 ? hatFluxSum / hatFluxCount : 0f;
@@ -584,19 +619,6 @@ public class AudioAnalysisEngine : IDisposable
         _rollingHatFlux = _rollingHatFlux * 0.88f + hatFlux * 0.12f;
 
         float sensFactor = Math.Clamp(2.25f - beatSensitivity * 0.55f, 1.35f, 2.20f);
-        bool isKick = false;
-        if (kickFlux > Math.Max(0.068f, _rollingKickFlux * sensFactor) &&
-            rawBass > 0.24f &&
-            (nowUtc - _lastKickTime).TotalMilliseconds > 165)
-        {
-            isKick = true;
-            _lastKickTime = nowUtc;
-            _kickPulse = Math.Clamp(0.55f + (kickFlux - 0.05f) * 4.5f * beatSensitivity, 0.55f, 1.35f);
-        }
-        else
-        {
-            _kickPulse *= 0.80f;
-        }
 
         bool isSnare = false;
         if (snareFlux > Math.Max(0.025f, _rollingSnareFlux * (sensFactor + 0.10f)) &&
@@ -626,32 +648,17 @@ public class AudioAnalysisEngine : IDisposable
             _hatPulse *= 0.76f;
         }
 
-        // Beat detection on linear Sub-Bass energy (requires positive flux so sustained pads never trigger beats)
+        // Beat state mirrors verified pre-EQ hard kicks (no secondary false triggers from ambient pads)
         _rollingBassAvg = _rollingBassAvg * 0.93f + rawBass * 0.07f;
-        float threshold = Math.Max(0.28f, _rollingBassAvg * (1.95f - beatSensitivity * 0.40f));
-        bool isBeat = false;
-        if (rawBass > threshold &&
-            kickFlux > 0.045f &&
-            !isKick &&
-            (nowUtc - _lastBeatTime).TotalMilliseconds > 180 &&
-            (nowUtc - _lastKickTime).TotalMilliseconds > 140)
+        bool isBeat = isKick;
+        if (isBeat)
         {
-            isBeat = true;
             _lastBeatTime = nowUtc;
-            _beatPulse = Math.Clamp((rawBass - _rollingBassAvg) * 2.6f * beatSensitivity, 0.40f, 1.3f);
-            isKick = true;
-            _lastKickTime = nowUtc;
-            _kickPulse = Math.Max(_kickPulse, _beatPulse);
-        }
-        else if (isKick)
-        {
-            isBeat = true;
-            _lastBeatTime = nowUtc;
-            _beatPulse = Math.Max(_beatPulse, _kickPulse * 0.85f);
+            _beatPulse = _kickPulse;
         }
         else
         {
-            _beatPulse *= 0.82f;
+            _beatPulse *= 0.78f;
         }
 
         // Derive smooth Chladni standing-wave harmonic modes (m, n) from top 2 active pitch classes
