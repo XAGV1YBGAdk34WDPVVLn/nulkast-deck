@@ -495,7 +495,7 @@ public class AudioAnalysisEngine : IDisposable
             _prevLinearBins[b] = linearVal;
             if (linDiff > 0f)
             {
-                if (fCenter >= 32.0 && fCenter <= 120.0) { kickFluxSum += linDiff; kickFluxCount++; }
+                if (fCenter >= 35.0 && fCenter <= 105.0) { kickFluxSum += linDiff; kickFluxCount++; }
                 else if (fCenter >= 220.0 && fCenter <= 2600.0) { snareFluxSum += linDiff; snareFluxCount++; }
                 else if (fCenter >= 5800.0) { hatFluxSum += linDiff; hatFluxCount++; }
             }
@@ -583,19 +583,19 @@ public class AudioAnalysisEngine : IDisposable
         _rollingSnareFlux = _rollingSnareFlux * 0.90f + snareFlux * 0.10f;
         _rollingHatFlux = _rollingHatFlux * 0.88f + hatFlux * 0.12f;
 
-        float sensFactor = Math.Clamp(2.10f - beatSensitivity * 0.55f, 1.15f, 2.00f);
+        float sensFactor = Math.Clamp(2.25f - beatSensitivity * 0.55f, 1.35f, 2.20f);
         bool isKick = false;
-        if (kickFlux > Math.Max(0.032f, _rollingKickFlux * sensFactor) &&
-            rawBass > 0.12f &&
-            (nowUtc - _lastKickTime).TotalMilliseconds > 150)
+        if (kickFlux > Math.Max(0.068f, _rollingKickFlux * sensFactor) &&
+            rawBass > 0.24f &&
+            (nowUtc - _lastKickTime).TotalMilliseconds > 165)
         {
             isKick = true;
             _lastKickTime = nowUtc;
-            _kickPulse = Math.Clamp(0.45f + kickFlux * 3.8f * beatSensitivity, 0.45f, 1.35f);
+            _kickPulse = Math.Clamp(0.55f + (kickFlux - 0.05f) * 4.5f * beatSensitivity, 0.55f, 1.35f);
         }
         else
         {
-            _kickPulse *= 0.82f;
+            _kickPulse *= 0.80f;
         }
 
         bool isSnare = false;
@@ -626,18 +626,19 @@ public class AudioAnalysisEngine : IDisposable
             _hatPulse *= 0.76f;
         }
 
-        // Beat detection on linear Sub-Bass energy (deduplicated against kick onset)
+        // Beat detection on linear Sub-Bass energy (requires positive flux so sustained pads never trigger beats)
         _rollingBassAvg = _rollingBassAvg * 0.93f + rawBass * 0.07f;
-        float threshold = Math.Max(0.18f, _rollingBassAvg * (1.85f - beatSensitivity * 0.45f));
+        float threshold = Math.Max(0.28f, _rollingBassAvg * (1.95f - beatSensitivity * 0.40f));
         bool isBeat = false;
         if (rawBass > threshold &&
+            kickFlux > 0.045f &&
             !isKick &&
-            (nowUtc - _lastBeatTime).TotalMilliseconds > 175 &&
-            (nowUtc - _lastKickTime).TotalMilliseconds > 130)
+            (nowUtc - _lastBeatTime).TotalMilliseconds > 180 &&
+            (nowUtc - _lastKickTime).TotalMilliseconds > 140)
         {
             isBeat = true;
             _lastBeatTime = nowUtc;
-            _beatPulse = Math.Clamp((rawBass - _rollingBassAvg) * 2.6f * beatSensitivity, 0.35f, 1.3f);
+            _beatPulse = Math.Clamp((rawBass - _rollingBassAvg) * 2.6f * beatSensitivity, 0.40f, 1.3f);
             isKick = true;
             _lastKickTime = nowUtc;
             _kickPulse = Math.Max(_kickPulse, _beatPulse);

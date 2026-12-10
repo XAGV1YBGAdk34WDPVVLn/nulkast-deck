@@ -207,24 +207,14 @@ public sealed class HyperdriveVortexEngine : IDisposable
         float musicEnergy = Math.Clamp(_smoothBass * 0.55f + _smoothMid * 0.30f + _smoothHigh * 0.15f, 0f, 1.35f);
         float activeGate = Math.Clamp((musicEnergy - 0.02f) * 3.5f, 0f, 1f);
 
-        bool beatHit = snap.IsKickFrame || snap.IsBeatFrame;
-        if (beatHit)
+        if (snap.IsKickFrame)
         {
             float punch = MathF.Max(snap.KickPulse, snap.BeatPulse);
             _kickRecoil = MathF.Min(1.5f, 0.65f + punch * 0.65f);
-            // Physical forward tunnel lunge locked directly to the kick/beat!
+            _ballSlam = Math.Clamp(0.75f + punch * 0.55f, 0.75f, 1.45f);
+            // Physical forward tunnel lunge + center shockwave ONLY on real hard kicks
             _tunnelZ += 0.11f + punch * 0.12f;
             SpawnShockwave(0.80f + _smoothBass * 0.55f, _time * 0.23f % 1f, sides: 0);
-
-            // Hard-beat-only gate for the center ball: ignores soft intros/pads, slams ONLY on real hard beats
-            if (snap.IsKickFrame && punch >= 0.62f && snap.BassEnergy >= 0.20f)
-            {
-                _ballSlam = Math.Clamp(0.65f + (punch - 0.55f) * 0.95f, 0.65f, 1.45f);
-            }
-            else
-            {
-                _ballSlam *= 0.78f;
-            }
 
             for (int i = 0; i < ParticleCount; i++)
                 _particles[i].Energy = MathF.Min(1.8f, _particles[i].Energy + 0.55f);
@@ -232,17 +222,16 @@ public sealed class HyperdriveVortexEngine : IDisposable
         else
         {
             _kickRecoil *= 0.80f;
-            _ballSlam *= 0.78f;
+            _ballSlam *= 0.76f;
         }
 
         if (snap.IsSnareFrame)
         {
             _snareFlash = MathF.Min(1.4f, 0.65f + snap.SnarePulse * 0.65f);
-            SpawnShockwave(0.65f + snap.SnarePulse * 0.45f, (_time * 0.37f + 0.45f) % 1f, sides: 6);
+            // Snare fires outer tunnel lightning arcs (no center ball shockwave)
             SpawnLightning(snap.SnarePulse);
             SpawnLightning(snap.SnarePulse * 0.85f);
 
-            // Clean directional bank snap on snare hits
             float dir = ((int)(_time * 7f) & 1) == 0 ? 1f : -1f;
             _rollVelocity += dir * (1.1f + snap.SnarePulse * 1.2f);
         }
@@ -430,7 +419,7 @@ public sealed class HyperdriveVortexEngine : IDisposable
         float high = _smoothHigh;
         float flash = (snap.BeatPulse * beatFlash * 0.35f) + (_kickRecoil * 0.22f) + (_snareFlash * 0.16f);
         float energyScale = (0.34f + bass * 0.55f + high * 0.28f + flash * 0.45f) * (0.55f + glowIntensity * 0.75f);
-        float coreScale = 0.55f + _kickRecoil * 0.55f;
+        float coreScale = 0.42f + _ballSlam * 0.65f;
         float twistFactor = 0.28f + mid * 0.45f;
 
         byte bgR = pal.BackgroundBottom.Red;
