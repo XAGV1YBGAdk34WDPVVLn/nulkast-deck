@@ -599,13 +599,13 @@ public class AudioAnalysisEngine : IDisposable
         _prevRawSub = rawSub;
         _slowRawSub = _slowRawSub * 0.94f + rawSub * 0.06f;
 
-        float kickRatioThresh = Math.Clamp(2.35f - beatSensitivity * 0.45f, 1.50f, 2.25f);
+        float kickRatioThresh = Math.Clamp(2.25f - beatSensitivity * 0.48f, 1.40f, 2.15f);
         bool isKick = false;
-        if (rawSub >= 0.026f &&
-            rawSubJump >= 0.011f &&
-            rawSub > rawMidUnscaled * 1.35f &&
-            rawSub > Math.Max(0.026f, _slowRawSub * kickRatioThresh) &&
-            (nowUtc - _lastKickTime).TotalMilliseconds > 185)
+        if (rawSub >= 0.024f &&
+            rawSubJump >= 0.0095f &&
+            rawSub > rawMidUnscaled * 1.15f &&
+            rawSub > Math.Max(0.024f, _slowRawSub * kickRatioThresh) &&
+            (nowUtc - _lastKickTime).TotalMilliseconds > 175)
         {
             isKick = true;
             _lastKickTime = nowUtc;
