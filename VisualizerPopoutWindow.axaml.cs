@@ -51,7 +51,7 @@ public partial class VisualizerPopoutWindow : Window
 
         CmbPopoutRtaStyle.ItemsSource = VisualizerPalettes.RtaStyleItems;
         CmbPopoutRtaStyle.SelectedItem = VisualizerPalettes.RtaStyleItems.FirstOrDefault(s => s.Style == _renderer.RtaStyle);
-        CmbPopoutRtaStyle.IsEnabled = _renderer.Mode == VisualizerMode.StudioRtaEq;
+        UpdatePopoutRtaEnabledState(_renderer.Mode == VisualizerMode.StudioRtaEq);
 
         CmbPopoutTheme.ItemsSource = VisualizerPalettes.ThemeItems;
         CmbPopoutTheme.SelectedItem = VisualizerPalettes.ThemeItems.FirstOrDefault(t => t.Theme == _renderer.Theme);
@@ -183,6 +183,13 @@ public partial class VisualizerPopoutWindow : Window
     {
         _renderer.Mode = mode;
         CmbPopoutMode.SelectedItem = VisualizerPalettes.ModeItems.FirstOrDefault(m => m.Mode == mode);
+        UpdatePopoutRtaEnabledState(mode == VisualizerMode.StudioRtaEq);
+    }
+
+    private void UpdatePopoutRtaEnabledState(bool isRta)
+    {
+        LblPopoutRtaStyle.Opacity = isRta ? 1.0 : 0.35;
+        CmbPopoutRtaStyle.IsEnabled = isRta;
     }
 
     // ======================= INTERACTIVE 2D EQ DRAGGING ON POPOUT CANVAS =======================
@@ -356,7 +363,7 @@ public partial class VisualizerPopoutWindow : Window
         if (CmbPopoutMode.SelectedItem is VisualizerModeItem item)
         {
             _renderer.Mode = item.Mode;
-            CmbPopoutRtaStyle.IsEnabled = item.Mode == VisualizerMode.StudioRtaEq;
+            UpdatePopoutRtaEnabledState(item.Mode == VisualizerMode.StudioRtaEq);
         }
     }
 

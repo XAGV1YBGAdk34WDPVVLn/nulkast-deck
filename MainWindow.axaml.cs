@@ -524,8 +524,11 @@ public partial class MainWindow : Window
         {
             _renderer.Mode = item.Mode;
             bool isRta = item.Mode == VisualizerMode.StudioRtaEq;
-            LblRtaStyle.Opacity = isRta ? 1.0 : 0.45;
+            LblRtaStyle.Opacity = isRta ? 1.0 : 0.35;
             CmbRtaStyle.IsEnabled = isRta;
+            ToolTip.SetTip(CmbRtaStyle, isRta
+                ? "Select RTA spectrum / waterfall display style"
+                : "RTA Style only applies to Mode 1 (Pro Studio RTA + Live EQ)");
         }
     }
 
