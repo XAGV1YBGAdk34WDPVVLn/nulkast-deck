@@ -124,10 +124,11 @@ public sealed class EventHorizonEngine : IDisposable
 
     private void EnsureFieldBuffers(int canvasW, int canvasH)
     {
-        const float maxDim = 360f;
+        // Target ~240px max dimension for silky relativistic lensing & locked 60 FPS even in 4K fullscreen
+        const float maxDim = 240f;
         float scale = Math.Min(1f, maxDim / Math.Max(canvasW, canvasH));
-        int targetW = Math.Clamp((int)(canvasW * scale), 160, 380);
-        int targetH = Math.Clamp((int)(canvasH * scale), 96, 380);
+        int targetW = Math.Clamp((int)(canvasW * scale), 128, 256);
+        int targetH = Math.Clamp((int)(canvasH * scale), 72, 256);
 
         if (_fieldA != null && _fieldB != null && _fieldW == targetW && _fieldH == targetH)
             return;

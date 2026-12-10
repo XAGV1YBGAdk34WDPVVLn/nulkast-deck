@@ -109,11 +109,11 @@ public sealed class CymaticSingularityEngine : IDisposable
 
     private void EnsureFeedbackBuffers(int canvasWidth, int canvasHeight)
     {
-        // Target ~340px max dimension for silky fluid softness & ultra-fast 60+ FPS parallel rendering
-        const float maxDim = 340f;
+        // Target ~240px max dimension for silky fluid softness & locked 60 FPS even in 4K fullscreen
+        const float maxDim = 240f;
         float scale = Math.Min(1f, maxDim / Math.Max(canvasWidth, canvasHeight));
-        int targetW = Math.Clamp((int)(canvasWidth * scale), 160, 360);
-        int targetH = Math.Clamp((int)(canvasHeight * scale), 96, 360);
+        int targetW = Math.Clamp((int)(canvasWidth * scale), 128, 256);
+        int targetH = Math.Clamp((int)(canvasHeight * scale), 72, 256);
 
         if (_fbA != null && _fbB != null && _fbWidth == targetW && _fbHeight == targetH)
             return;

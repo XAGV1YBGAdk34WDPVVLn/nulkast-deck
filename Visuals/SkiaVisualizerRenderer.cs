@@ -134,7 +134,7 @@ public class SkiaVisualizerRenderer : IDisposable
 
     private void DrawBackground(SKCanvas canvas, int w, int h, ThemePalette pal, AudioAnalysisSnapshot snap)
     {
-        float beatBoost = snap.BeatPulse * BeatFlashIntensity * 0.22f;
+        float beatBoost = Math.Clamp((snap.BeatPulse + snap.KickPulse * 0.55f) * BeatFlashIntensity * 0.20f, 0f, 0.36f);
         SKColor top = BlendColor(pal.BackgroundTop, pal.AccentGlow, beatBoost);
 
         using var bgPaint = new SKPaint
@@ -321,14 +321,14 @@ public class SkiaVisualizerRenderer : IDisposable
             {
                 IsAntialias = true,
                 Style = SKPaintStyle.Stroke,
-                StrokeWidth = 5.0f,
+                StrokeWidth = 6.5f * Math.Clamp(GlowIntensity, 0.35f, 1.2f),
+                BlendMode = SKBlendMode.Plus,
                 Shader = SKShader.CreateLinearGradient(
                     new SKPoint(rect.Left, 0),
                     new SKPoint(rect.Right, 0),
                     glowHorizColors,
                     null,
-                    SKShaderTileMode.Clamp),
-                MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 4.8f * GlowIntensity)
+                    SKShaderTileMode.Clamp)
             };
             canvas.DrawPath(strokePath, glowPaint);
         }
@@ -627,14 +627,14 @@ public class SkiaVisualizerRenderer : IDisposable
         };
         canvas.DrawLine(rect.Left, zeroDbY, rect.Right, zeroDbY, zeroPaint);
 
-        // 3. Glow behind EQ curve
+        // 3. Fast additive glow behind EQ curve (zero CPU Gaussian blur!)
         using var eqGlow = new SKPaint
         {
-            Color = pal.EqCurveColor.WithAlpha(115),
-            StrokeWidth = 5f,
+            Color = pal.EqCurveColor.WithAlpha(78),
+            StrokeWidth = 6.5f,
             Style = SKPaintStyle.Stroke,
-            IsAntialias = true,
-            MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 3.5f)
+            BlendMode = SKBlendMode.Plus,
+            IsAntialias = true
         };
         canvas.DrawPath(curvePath, eqGlow);
 
@@ -889,24 +889,44 @@ public class SkiaVisualizerRenderer : IDisposable
 
         using (var ribbonPaint = new SKPaint
         {
-            Color = pal.MidColor.WithAlpha(85),
+            Color = pal.MidColor.WithAlpha((byte)(70 + snap.KickPulse * 55f)),
             Style = SKPaintStyle.Stroke,
-            StrokeWidth = 5f,
-            IsAntialias = true,
-            MaskFilter = GlowIntensity > 0.05f ? SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 5f * GlowIntensity) : null
+            StrokeWidth = 6.5f + snap.BassEnergy * 4f,
+            BlendMode = SKBlendMode.Plus,
+            IsAntialias = true
         })
         {
             canvas.DrawPath(ribbonPath, ribbonPaint);
         }
 
+        // Rising zero-crossing trigger so the oscilloscope phase-locks cleanly to the musical pitch
+        int windowLen = len / 2;
+        int triggerIdx = 0;
+        float bestSlope = 0.002f;
+        for (int i = 1; i < windowLen; i++)
+        {
+            float prev = snap.WaveformLeft[i - 1];
+            float curr = snap.WaveformLeft[i];
+            if (prev <= 0f && curr > 0f)
+            {
+                float slope = curr - prev;
+                if (slope > bestSlope)
+                {
+                    bestSlope = slope;
+                    triggerIdx = i;
+                }
+            }
+        }
+
         using var leftPath = new SKPath();
         using var rightPath = new SKPath();
 
-        for (int i = 0; i < len; i++)
+        for (int i = 0; i < windowLen; i++)
         {
-            float x = rect.Left + (rect.Width * i / (len - 1f));
-            float yl = midY - Math.Clamp(snap.WaveformLeft[i], -1.1f, 1.1f) * ampScale;
-            float yr = midY - Math.Clamp(snap.WaveformRight[i], -1.1f, 1.1f) * ampScale;
+            int sIdx = triggerIdx + i;
+            float x = rect.Left + (rect.Width * i / (windowLen - 1f));
+            float yl = midY - Math.Clamp(snap.WaveformLeft[sIdx], -1.1f, 1.1f) * ampScale;
+            float yr = midY - Math.Clamp(snap.WaveformRight[sIdx], -1.1f, 1.1f) * ampScale;
 
             if (i == 0)
             {
@@ -924,11 +944,11 @@ public class SkiaVisualizerRenderer : IDisposable
         {
             using var glowL = new SKPaint
             {
-                Color = pal.LowColor.WithAlpha((byte)(145 * GlowIntensity)),
+                Color = pal.LowColor.WithAlpha((byte)Math.Clamp(95 * GlowIntensity, 15, 145)),
                 Style = SKPaintStyle.Stroke,
-                StrokeWidth = 5f,
-                IsAntialias = true,
-                MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 4f * GlowIntensity)
+                StrokeWidth = 6.5f + snap.KickPulse * 3f,
+                BlendMode = SKBlendMode.Plus,
+                IsAntialias = true
             };
             canvas.DrawPath(leftPath, glowL);
         }

@@ -117,6 +117,16 @@ public class AudioAnalysisEngine : IDisposable
     private float _harmonicModeM = 3.0f;
     private float _harmonicModeN = 5.0f;
 
+    // Precomputed FFT bin index & Chromagram LUTs (rebuilt only when sample rate changes)
+    private int _cachedLutSampleRate = -1;
+    private readonly int[] _binIdxLow = new int[NumBins];
+    private readonly int[] _binIdxHigh = new int[NumBins];
+    private readonly int[] _chromaBinP0 = new int[NumBins];
+    private readonly int[] _chromaBinP1 = new int[NumBins];
+    private readonly float[] _chromaWeight0 = new float[NumBins];
+    private readonly float[] _chromaWeight1 = new float[NumBins];
+    private readonly bool[] _binInChroma = new bool[NumBins];
+
     public AudioAnalysisEngine(BiquadEqChain eqChain)
     {
         _eqChain = eqChain;
@@ -388,7 +398,37 @@ public class AudioAnalysisEngine : IDisposable
         FastFourierTransform.FFT(true, FftM, _fftSideBuffer);
 
         int halfFft = FftLength / 2;
-        double binHzStep = (double)_sampleRate / FftLength;
+        if (_cachedLutSampleRate != _sampleRate)
+        {
+            _cachedLutSampleRate = _sampleRate;
+            double binHzStep = (double)_sampleRate / FftLength;
+            for (int b = 0; b < NumBins; b++)
+            {
+                double fCenter = _binFreqs[b];
+                double fLow = b == 0 ? 18.0 : Math.Sqrt(_binFreqs[b - 1] * fCenter);
+                double fHigh = b == NumBins - 1 ? 20500.0 : Math.Sqrt(fCenter * _binFreqs[b + 1]);
+                _binIdxLow[b] = Math.Clamp((int)Math.Floor(fLow / binHzStep), 1, halfFft - 1);
+                _binIdxHigh[b] = Math.Clamp((int)Math.Ceiling(fHigh / binHzStep), _binIdxLow[b], halfFft - 1);
+
+                if (fCenter >= 55.0 && fCenter <= 4200.0)
+                {
+                    double midi = 69.0 + 12.0 * Math.Log2(fCenter / 440.0);
+                    double pitchPos = ((midi % 12.0) + 12.0) % 12.0;
+                    int p0 = ((int)Math.Floor(pitchPos)) % 12;
+                    float frac = (float)(pitchPos - Math.Floor(pitchPos));
+                    float octaveWeight = fCenter < 110.0 ? 0.65f : (fCenter > 2200.0 ? 0.55f : 1.0f);
+                    _binInChroma[b] = true;
+                    _chromaBinP0[b] = p0;
+                    _chromaBinP1[b] = (p0 + 1) % 12;
+                    _chromaWeight0[b] = octaveWeight * (1f - frac);
+                    _chromaWeight1[b] = octaveWeight * frac;
+                }
+                else
+                {
+                    _binInChroma[b] = false;
+                }
+            }
+        }
 
         float bassSum = 0f, midSum = 0f, highSum = 0f;
         int bassCount = 0, midCount = 0, highCount = 0;
@@ -406,11 +446,8 @@ public class AudioAnalysisEngine : IDisposable
         for (int b = 0; b < NumBins; b++)
         {
             double fCenter = _binFreqs[b];
-            double fLow = b == 0 ? 18.0 : Math.Sqrt(_binFreqs[b - 1] * fCenter);
-            double fHigh = b == NumBins - 1 ? 20500.0 : Math.Sqrt(fCenter * _binFreqs[b + 1]);
-
-            int idxLow = Math.Clamp((int)Math.Floor(fLow / binHzStep), 1, halfFft - 1);
-            int idxHigh = Math.Clamp((int)Math.Ceiling(fHigh / binHzStep), idxLow, halfFft - 1);
+            int idxLow = _binIdxLow[b];
+            int idxHigh = _binIdxHigh[b];
 
             float maxMidMag = 0f;
             float maxSideMag = 0f;
@@ -491,19 +528,12 @@ public class AudioAnalysisEngine : IDisposable
             midTotalSum += smoothed;
             sideTotalSum += smoothedSide;
 
-            // 12-semitone Chromagram projection (55 Hz A1 .. 4200 Hz C8)
-            if (fCenter >= 55.0 && fCenter <= 4200.0 && smoothed > 0.04f)
+            // 12-semitone Chromagram projection using precomputed LUTs
+            if (_binInChroma[b] && smoothed > 0.03f)
             {
-                double midi = 69.0 + 12.0 * Math.Log2(fCenter / 440.0);
-                double pitchPos = ((midi % 12.0) + 12.0) % 12.0;
-                int p0 = ((int)Math.Floor(pitchPos)) % 12;
-                int p1 = (p0 + 1) % 12;
-                float frac = (float)(pitchPos - Math.Floor(pitchPos));
-                // Emphasize harmonic core (110 Hz - 1800 Hz) slightly over extreme sub/air
-                float octaveWeight = fCenter < 110.0 ? 0.65f : (fCenter > 2200.0 ? 0.55f : 1.0f);
-                float energy = smoothed * smoothed * octaveWeight;
-                _rawChroma[p0] += energy * (1f - frac);
-                _rawChroma[p1] += energy * frac;
+                float e2 = smoothed * smoothed;
+                _rawChroma[_chromaBinP0[b]] += e2 * _chromaWeight0[b];
+                _rawChroma[_chromaBinP1[b]] += e2 * _chromaWeight1[b];
             }
         }
 
@@ -544,43 +574,43 @@ public class AudioAnalysisEngine : IDisposable
         _rollingSnareFlux = _rollingSnareFlux * 0.90f + snareFlux * 0.10f;
         _rollingHatFlux = _rollingHatFlux * 0.88f + hatFlux * 0.12f;
 
-        float sensFactor = Math.Clamp(1.80f - beatSensitivity * 0.48f, 0.85f, 1.70f);
+        float sensFactor = Math.Clamp(1.68f - beatSensitivity * 0.44f, 0.85f, 1.62f);
         bool isKick = false;
-        if (kickFlux > Math.Max(0.032f, _rollingKickFlux * sensFactor) &&
-            _bassEnergy > 0.14f &&
-            (nowUtc - _lastKickTime).TotalMilliseconds > 155)
+        if (kickFlux > Math.Max(0.018f, _rollingKickFlux * sensFactor) &&
+            _bassEnergy > 0.07f &&
+            (nowUtc - _lastKickTime).TotalMilliseconds > 140)
         {
             isKick = true;
             _lastKickTime = nowUtc;
-            _kickPulse = Math.Clamp(0.45f + kickFlux * 4.2f * beatSensitivity, 0.45f, 1.35f);
+            _kickPulse = Math.Clamp(0.50f + kickFlux * 4.8f * beatSensitivity, 0.50f, 1.35f);
         }
         else
         {
-            _kickPulse *= 0.86f;
+            _kickPulse *= 0.84f;
         }
 
         bool isSnare = false;
-        if (snareFlux > Math.Max(0.028f, _rollingSnareFlux * (sensFactor + 0.12f)) &&
-            _midEnergy > 0.10f &&
-            (nowUtc - _lastSnareTime).TotalMilliseconds > 130)
+        if (snareFlux > Math.Max(0.016f, _rollingSnareFlux * (sensFactor + 0.10f)) &&
+            _midEnergy > 0.05f &&
+            (nowUtc - _lastSnareTime).TotalMilliseconds > 120)
         {
             isSnare = true;
             _lastSnareTime = nowUtc;
-            _snarePulse = Math.Clamp(0.40f + snareFlux * 5.0f * beatSensitivity, 0.40f, 1.30f);
+            _snarePulse = Math.Clamp(0.45f + snareFlux * 5.2f * beatSensitivity, 0.45f, 1.30f);
         }
         else
         {
-            _snarePulse *= 0.82f;
+            _snarePulse *= 0.80f;
         }
 
         bool isHat = false;
-        if (hatFlux > Math.Max(0.022f, _rollingHatFlux * (sensFactor + 0.08f)) &&
-            _highEnergy > 0.06f &&
-            (nowUtc - _lastHatTime).TotalMilliseconds > 85)
+        if (hatFlux > Math.Max(0.012f, _rollingHatFlux * (sensFactor + 0.06f)) &&
+            _highEnergy > 0.035f &&
+            (nowUtc - _lastHatTime).TotalMilliseconds > 80)
         {
             isHat = true;
             _lastHatTime = nowUtc;
-            _hatPulse = Math.Clamp(0.35f + hatFlux * 5.5f * beatSensitivity, 0.35f, 1.25f);
+            _hatPulse = Math.Clamp(0.38f + hatFlux * 5.6f * beatSensitivity, 0.38f, 1.25f);
         }
         else
         {

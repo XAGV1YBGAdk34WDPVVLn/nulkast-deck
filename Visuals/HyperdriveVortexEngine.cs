@@ -191,71 +191,86 @@ public sealed class HyperdriveVortexEngine : IDisposable
     {
         const float dt = 0.0167f;
 
-        _smoothBass = Lerp(_smoothBass, snap.BassEnergy, snap.BassEnergy > _smoothBass ? 0.45f : 0.14f);
-        _smoothMid = Lerp(_smoothMid, snap.MidEnergy, snap.MidEnergy > _smoothMid ? 0.40f : 0.15f);
-        _smoothHigh = Lerp(_smoothHigh, snap.HighEnergy, snap.HighEnergy > _smoothHigh ? 0.48f : 0.18f);
+        // Ultra-snappy attack (0.72) so every bass hit & transient snaps right on the beat!
+        _smoothBass = Lerp(_smoothBass, snap.BassEnergy, snap.BassEnergy > _smoothBass ? 0.72f : 0.18f);
+        _smoothMid = Lerp(_smoothMid, snap.MidEnergy, snap.MidEnergy > _smoothMid ? 0.65f : 0.18f);
+        _smoothHigh = Lerp(_smoothHigh, snap.HighEnergy, snap.HighEnergy > _smoothHigh ? 0.70f : 0.22f);
 
         for (int i = 0; i < _spectrumCache.Length; i++)
         {
             float target = snap.SmoothedSpectrum[i];
-            _spectrumCache[i] = Lerp(_spectrumCache[i], target, target > _spectrumCache[i] ? 0.52f : 0.22f);
+            _spectrumCache[i] = Lerp(_spectrumCache[i], target, target > _spectrumCache[i] ? 0.76f : 0.26f);
         }
 
-        if (snap.IsKickFrame)
+        // True musical energy gate (near 0 during silence/breaks -> instant explosion on drops!)
+        float musicEnergy = Math.Clamp(_smoothBass * 0.55f + _smoothMid * 0.30f + _smoothHigh * 0.15f, 0f, 1.35f);
+        float activeGate = Math.Clamp((musicEnergy - 0.02f) * 3.5f, 0f, 1f);
+
+        bool beatHit = snap.IsKickFrame || snap.IsBeatFrame;
+        if (beatHit)
         {
-            _kickRecoil = MathF.Min(1.5f, _kickRecoil + 0.85f + snap.KickPulse * 0.55f);
-            SpawnShockwave(0.85f + snap.BassEnergy * 0.45f, _time * 0.23f % 1f, sides: 0);
+            float punch = MathF.Max(snap.KickPulse, snap.BeatPulse);
+            _kickRecoil = MathF.Min(1.5f, 0.65f + punch * 0.65f);
+            // Physical forward tunnel lunge locked directly to the kick/beat!
+            _tunnelZ += 0.11f + punch * 0.12f;
+            SpawnShockwave(0.80f + _smoothBass * 0.55f, _time * 0.23f % 1f, sides: 0);
 
             for (int i = 0; i < ParticleCount; i++)
-                _particles[i].Energy = MathF.Min(1.6f, _particles[i].Energy + 0.45f);
+                _particles[i].Energy = MathF.Min(1.8f, _particles[i].Energy + 0.55f);
         }
         else
         {
-            _kickRecoil *= 0.84f;
+            _kickRecoil *= 0.80f;
         }
 
         if (snap.IsSnareFrame)
         {
-            _snareFlash = MathF.Min(1.4f, _snareFlash + 0.9f);
-            SpawnShockwave(0.65f + snap.SnarePulse * 0.4f, (_time * 0.37f + 0.45f) % 1f, sides: 6);
+            _snareFlash = MathF.Min(1.4f, 0.65f + snap.SnarePulse * 0.65f);
+            SpawnShockwave(0.65f + snap.SnarePulse * 0.45f, (_time * 0.37f + 0.45f) % 1f, sides: 6);
             SpawnLightning(snap.SnarePulse);
             SpawnLightning(snap.SnarePulse * 0.85f);
 
-            float dir = (_rng.NextDouble() > 0.5) ? 1f : -1f;
-            _rollVelocity += dir * (1.25f + snap.SnarePulse * 1.4f);
+            // Clean directional bank snap on snare hits
+            float dir = ((int)(_time * 7f) & 1) == 0 ? 1f : -1f;
+            _rollVelocity += dir * (1.1f + snap.SnarePulse * 1.2f);
         }
         else
         {
-            _snareFlash *= 0.82f;
+            _snareFlash *= 0.78f;
         }
 
         if (snap.IsHatFrame)
             _hatSparkle = MathF.Min(1.2f, _hatSparkle + 0.65f);
         else
-            _hatSparkle *= 0.85f;
+            _hatSparkle *= 0.82f;
 
-        float targetWarp = 0.85f
-            + _smoothBass * 3.4f
-            + _smoothMid * 1.4f
-            + snap.KickPulse * 2.6f
+        // Audio-locked warp speed: gentle 0.12x hover in silence, 5x+ hyperdrive on drops!
+        float targetWarp = 0.12f
+            + _smoothBass * 3.8f
+            + _smoothMid * 1.3f
+            + snap.KickPulse * 2.8f
             + snap.BeatPulse * 1.6f * beatFlash;
-        _warpSpeed = Lerp(_warpSpeed, targetWarp, targetWarp > _warpSpeed ? 0.35f : 0.08f);
+        _warpSpeed = Lerp(_warpSpeed, targetWarp, targetWarp > _warpSpeed ? 0.58f : 0.12f);
 
-        _time += dt * (1.0f + _smoothMid * 1.25f + _smoothBass * 0.85f);
-        _tunnelZ += dt * (0.48f + _warpSpeed * 0.52f);
+        // Time & tunnel advance ONLY in proportion to real musical energy
+        _time += dt * (0.15f + musicEnergy * 2.2f + snap.KickPulse * 0.85f);
+        _tunnelZ += dt * (0.08f + _warpSpeed * 0.56f);
 
-        float stereoTilt = (snap.RightRms - snap.LeftRms) * 2.4f;
-        float targetRollVel = MathF.Sin(_time * 0.72f) * (0.55f + _smoothMid * 1.4f) + stereoTilt * 1.1f;
-        _rollVelocity = Math.Clamp(Lerp(_rollVelocity, targetRollVel, 0.08f), -3.6f, 3.6f);
+        // Stereo-locked banking & camera orbit (calms smoothly during quiet passages)
+        float stereoTilt = (snap.RightRms - snap.LeftRms) * 2.6f;
+        float targetRollVel = (MathF.Sin(_time * 0.85f) * (0.25f + _smoothMid * 1.45f) + stereoTilt * 1.25f) * activeGate;
+        _rollVelocity = Math.Clamp(Lerp(_rollVelocity, targetRollVel, 0.12f), -3.2f, 3.2f);
         _rollAngle += _rollVelocity * dt;
 
-        float orbitAmp = 0.38f + _smoothBass * 0.42f + snap.StereoWidth * 0.35f;
-        _camOrbitX = Lerp(_camOrbitX, MathF.Sin(_time * 0.95f) * orbitAmp + stereoTilt * 0.35f, 0.11f);
-        _camOrbitY = Lerp(_camOrbitY, MathF.Cos(_time * 1.32f) * orbitAmp * 0.82f + MathF.Sin(_time * 0.55f) * 0.22f, 0.11f);
+        float orbitAmp = (0.14f + _smoothBass * 0.34f + snap.StereoWidth * 0.28f) * activeGate;
+        _camOrbitX = Lerp(_camOrbitX, MathF.Sin(_time * 0.95f) * orbitAmp + stereoTilt * 0.32f, 0.14f);
+        _camOrbitY = Lerp(_camOrbitY, MathF.Cos(_time * 1.25f) * orbitAmp * 0.78f, 0.14f);
 
-        float shakeMag = (_kickRecoil * 14f + _snareFlash * 9f) * (0.45f + beatFlash * 0.75f);
-        _camShakeX = ((float)_rng.NextDouble() * 2f - 1f) * shakeMag;
-        _camShakeY = ((float)_rng.NextDouble() * 2f - 1f) * shakeMag;
+        // Smooth directional kick-punch recoil (no disconnected random noise jitter!)
+        float recoilAngle = _rollAngle * 1.5f;
+        float punchPx = (_kickRecoil * 7.5f + _snareFlash * 4.5f) * (0.35f + beatFlash * 0.65f) * activeGate;
+        _camShakeX = Lerp(_camShakeX, MathF.Cos(recoilAngle) * punchPx, 0.45f);
+        _camShakeY = Lerp(_camShakeY, MathF.Sin(recoilAngle) * punchPx, 0.45f);
 
         for (int i = 0; i < ShockwaveCount; i++)
         {
@@ -272,19 +287,19 @@ public sealed class HyperdriveVortexEngine : IDisposable
                 _lightning[i].Life = MathF.Max(0f, _lightning[i].Life - dt * 5.2f);
         }
 
-        float pSpeedScale = dt * (0.45f + _warpSpeed * 0.58f);
+        float pSpeedScale = dt * (0.06f + _warpSpeed * 0.62f);
         for (int i = 0; i < ParticleCount; i++)
         {
             ref var p = ref _particles[i];
             p.PrevZ = p.Z;
-            p.Z -= p.Speed * pSpeedScale * (1.0f + p.Energy * 0.75f);
-            p.Angle += (p.Spin + _rollVelocity * 0.32f) * dt;
-            p.Energy *= 0.93f;
+            p.Z -= p.Speed * pSpeedScale * (1.0f + p.Energy * 0.85f);
+            p.Angle += (p.Spin * (0.15f + activeGate * 0.85f) + _rollVelocity * 0.32f) * dt;
+            p.Energy *= 0.90f;
             if (p.Z <= 0.03f)
                 RespawnParticle(ref p, randomDepth: false, bucket: p.Bucket);
         }
 
-        _ribbonPhase += dt * (2.6f + _smoothMid * 3.8f + _smoothHigh * 2.5f + snap.KickPulse * 2.0f);
+        _ribbonPhase += dt * (0.35f + _smoothMid * 4.2f + _smoothHigh * 2.8f + snap.KickPulse * 2.4f);
         for (int i = RibbonHistoryLen - 1; i > 0; i--)
         {
             _ribbonLeft[i] = _ribbonLeft[i - 1];
