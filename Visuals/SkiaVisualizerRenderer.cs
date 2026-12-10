@@ -18,6 +18,7 @@ public class SkiaVisualizerRenderer : IDisposable
     public int BandCount { get; set; } = 64; // 16, 32, 64, 128
     public float GlowIntensity { get; set; } = 0.65f;
     public float BeatFlashIntensity { get; set; } = 0.75f;
+    public float CurrentFps { get; set; } = 60f;
     public bool ShowEqCurveOverlay { get; set; } = true;
     public bool ShowPeakHoldCaps { get; set; } = true;
     public bool ShowMirrorReflection { get; set; } = true;
@@ -1036,7 +1037,7 @@ public class SkiaVisualizerRenderer : IDisposable
             _ => ""
         };
 
-        string metrics = $"BASS {snap.BassEnergy * 100:00}%   MID {snap.MidEnergy * 100:00}%   HIGH {snap.HighEnergy * 100:00}%{noteInfo}{extraInfo}";
+        string metrics = $"{CurrentFps:0} FPS   BASS {snap.BassEnergy * 100:00}%   MID {snap.MidEnergy * 100:00}%   HIGH {snap.HighEnergy * 100:00}%{noteInfo}{extraInfo}";
         canvas.DrawText(metrics, 50f, 20f, labelPaint);
 
         if (eqChain.SoloBandIndex >= 0)

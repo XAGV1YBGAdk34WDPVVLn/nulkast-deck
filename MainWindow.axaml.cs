@@ -29,8 +29,10 @@ public partial class MainWindow : Window
 
     private readonly ObservableCollection<EqBand> _bands = new();
     private readonly ObservableCollection<AppAudioSessionViewModel> _appSessions = new();
-    private readonly DispatcherTimer _renderTimer;
     private readonly DispatcherTimer _sessionPollTimer;
+    private readonly Stopwatch _fpsWatch = Stopwatch.StartNew();
+    private int _fpsFrameCount;
+    private bool _isClosing;
 
     private EqEngineMode _engineMode = EqEngineMode.Both;
     private bool _isInitialized;
@@ -72,12 +74,7 @@ public partial class MainWindow : Window
 
         SyncEqEngines(forceApoWrite: true);
 
-        _renderTimer = new DispatcherTimer(DispatcherPriority.Render)
-        {
-            Interval = TimeSpan.FromMilliseconds(16)
-        };
-        _renderTimer.Tick += OnRenderTick;
-        _renderTimer.Start();
+        Opened += (_, _) => ScheduleNextFrame();
 
         _sessionPollTimer = new DispatcherTimer
         {
@@ -88,7 +85,7 @@ public partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
-            _renderTimer.Stop();
+            _isClosing = true;
             _sessionPollTimer.Stop();
             try { _popoutWindow?.Close(); } catch { }
             _dspRouter.Dispose();
@@ -249,10 +246,36 @@ public partial class MainWindow : Window
         TxtStatusLeft.Text = $"{modeName}  |  {_apoService.StatusMessage}  |  {_dspRouter.StatusText}";
     }
 
-    // ======================= 60 FPS RENDER & METER LOOPS =======================
+    // ======================= VSYNC-LOCKED RENDER & METER LOOPS =======================
 
-    private void OnRenderTick(object? sender, EventArgs e)
+    private void ScheduleNextFrame()
     {
+        if (_isClosing) return;
+        TopLevel? activeTop = (_popoutWindow != null ? TopLevel.GetTopLevel(_popoutWindow) : null)
+                              ?? TopLevel.GetTopLevel(this);
+        if (activeTop != null)
+        {
+            activeTop.RequestAnimationFrame(OnAnimationFrame);
+        }
+        else
+        {
+            DispatcherTimer.RunOnce(ScheduleNextFrame, TimeSpan.FromMilliseconds(16));
+        }
+    }
+
+    private void OnAnimationFrame(TimeSpan _)
+    {
+        if (_isClosing) return;
+
+        _fpsFrameCount++;
+        double elapsedMs = _fpsWatch.Elapsed.TotalMilliseconds;
+        if (elapsedMs >= 500.0)
+        {
+            _renderer.CurrentFps = (float)(_fpsFrameCount * 1000.0 / elapsedMs);
+            _fpsFrameCount = 0;
+            _fpsWatch.Restart();
+        }
+
         float smoothing = (float)SldVisSmoothing.Value;
         float gravity = (float)SldVisGravity.Value;
         float gain = (float)SldVisGain.Value;
@@ -265,6 +288,8 @@ public partial class MainWindow : Window
             _popoutWindow.InvalidateVisualizer();
         else
             SkiaCanvas.InvalidateVisual();
+
+        ScheduleNextFrame();
     }
 
     private void OnSessionPollTick(object? sender, EventArgs e)
