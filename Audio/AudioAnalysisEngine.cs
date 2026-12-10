@@ -617,25 +617,31 @@ public class AudioAnalysisEngine : IDisposable
             _hatPulse *= 0.78f;
         }
 
-        // Beat detection on Sub-Bass / Kick energy
+        // Beat detection on Sub-Bass / Kick energy (deduplicated against kick onset so beats never double-fire 16ms apart)
         _rollingBassAvg = _rollingBassAvg * 0.94f + _bassEnergy * 0.06f;
         float threshold = Math.Max(0.14f, _rollingBassAvg * (1.75f - beatSensitivity * 0.45f));
         bool isBeat = false;
-        if (_bassEnergy > threshold && (nowUtc - _lastBeatTime).TotalMilliseconds > 170)
+        if (_bassEnergy > threshold &&
+            !isKick &&
+            (nowUtc - _lastBeatTime).TotalMilliseconds > 170 &&
+            (nowUtc - _lastKickTime).TotalMilliseconds > 120)
         {
             isBeat = true;
             _lastBeatTime = nowUtc;
             _beatPulse = Math.Clamp((_bassEnergy - _rollingBassAvg) * 2.4f * beatSensitivity, 0.35f, 1.3f);
-            if (!isKick)
-            {
-                isKick = true;
-                _lastKickTime = nowUtc;
-                _kickPulse = Math.Max(_kickPulse, _beatPulse);
-            }
+            isKick = true;
+            _lastKickTime = nowUtc;
+            _kickPulse = Math.Max(_kickPulse, _beatPulse);
+        }
+        else if (isKick)
+        {
+            isBeat = true;
+            _lastBeatTime = nowUtc;
+            _beatPulse = Math.Max(_beatPulse, _kickPulse * 0.85f);
         }
         else
         {
-            _beatPulse *= 0.86f;
+            _beatPulse *= 0.84f;
         }
 
         // Derive smooth Chladni standing-wave harmonic modes (m, n) from top 2 active pitch classes

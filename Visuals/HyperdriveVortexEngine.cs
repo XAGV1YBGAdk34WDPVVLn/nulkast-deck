@@ -841,16 +841,24 @@ public sealed class HyperdriveVortexEngine : IDisposable
         float glowIntensity,
         float beatFlash)
     {
-        float coreR = minDim * (0.045f + _smoothBass * 0.065f + _kickRecoil * 0.035f);
-        SKColor innerCol = BlendToWhite(pal.SampleSpectrum((_time * 0.25f) % 1f), 0.72f);
+        // Tight idle core (2.4%) that SLAMS outward ~4.5x right on every kick/beat!
+        float beatDrive = Math.Clamp(_kickRecoil * 0.95f + snap.BeatPulse * beatFlash * 0.45f, 0f, 1.6f);
+        float coreR = minDim * (0.024f + _smoothBass * 0.045f + beatDrive * 0.052f);
+        SKColor innerCol = BlendToWhite(pal.SampleSpectrum((_time * 0.25f) % 1f), 0.78f);
         SKColor outerCol = pal.AccentGlow;
 
         _fillPaint.BlendMode = SKBlendMode.Plus;
-        _fillPaint.Color = outerCol.WithAlpha((byte)Math.Clamp(75 * (0.5f + glowIntensity * 0.7f), 20, 130));
-        canvas.DrawCircle(cx, cy, coreR * 2.1f, _fillPaint);
+        _fillPaint.Color = outerCol.WithAlpha((byte)Math.Clamp((55 + beatDrive * 95f) * (0.5f + glowIntensity * 0.7f), 20, 185));
+        canvas.DrawCircle(cx, cy, coreR * 2.15f, _fillPaint);
 
-        _fillPaint.Color = innerCol.WithAlpha((byte)Math.Clamp(165 + snap.BeatPulse * beatFlash * 85f, 110, 245));
-        canvas.DrawCircle(cx, cy, coreR * 0.9f, _fillPaint);
+        _fillPaint.Color = innerCol.WithAlpha((byte)Math.Clamp(155 + beatDrive * 95f, 120, 255));
+        canvas.DrawCircle(cx, cy, coreR * 0.88f, _fillPaint);
+
+        // Crisp beat-locked rim ring around the core ball
+        _strokePaint.BlendMode = SKBlendMode.Plus;
+        _strokePaint.Color = BlendToWhite(outerCol, 0.65f).WithAlpha((byte)Math.Clamp(110 + beatDrive * 140f, 80, 255));
+        _strokePaint.StrokeWidth = 1.6f + beatDrive * 2.4f;
+        canvas.DrawCircle(cx, cy, coreR * 1.12f, _strokePaint);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
