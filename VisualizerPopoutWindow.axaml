@@ -1,25 +1,24 @@
-<Window x:Class="NulKastDeck.VisualizerPopoutWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+<Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:skia="clr-namespace:SkiaSharp.Views.WPF;assembly=SkiaSharp.Views.WPF"
+        xmlns:visuals="clr-namespace:NulKastDeck.Visuals"
+        x:Class="NulKastDeck.VisualizerPopoutWindow"
         Title="NulKast-Deck — Detached Visualizer (Press F11 for Fullscreen, Esc to Dock Back)"
         Width="1120"
         Height="700"
         WindowStartupLocation="CenterScreen"
         Background="#050811"
         KeyDown="Window_KeyDown"
-        MouseMove="Window_MouseMove">
+        PointerMoved="Window_PointerMoved">
 
     <Grid>
-        <!-- Full-Window Hardware-Accelerated SkiaSharp Visualizer Surface -->
-        <skia:SKElement x:Name="PopoutSkiaCanvas"
-                        PaintSurface="PopoutSkiaCanvas_PaintSurface"
-                        MouseDown="PopoutSkiaCanvas_MouseDown"
-                        MouseMove="PopoutSkiaCanvas_MouseMove"
-                        MouseUp="PopoutSkiaCanvas_MouseUp"
-                        MouseWheel="PopoutSkiaCanvas_MouseWheel"
-                        MouseLeave="PopoutSkiaCanvas_MouseLeave"
-                        Cursor="Cross"/>
+        <!-- Full-Window Cross-Platform SkiaSharp Visualizer Surface -->
+        <visuals:SkiaCanvasControl x:Name="PopoutSkiaCanvas"
+                                   PointerPressed="PopoutSkiaCanvas_PointerPressed"
+                                   PointerMoved="PopoutSkiaCanvas_PointerMoved"
+                                   PointerReleased="PopoutSkiaCanvas_PointerReleased"
+                                   PointerWheelChanged="PopoutSkiaCanvas_PointerWheelChanged"
+                                   PointerExited="PopoutSkiaCanvas_PointerExited"
+                                   Cursor="Cross"/>
 
         <!-- Auto-Hiding Floating HUD Control Bar (Appears on Mouse Move) -->
         <Border x:Name="HudBar"
@@ -41,29 +40,41 @@
 
                 <TextBlock Text="Mode:" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11"/>
                 <ComboBox x:Name="CmbPopoutMode"
-                          Width="225"
+                          Width="240"
                           SelectionChanged="CmbPopoutMode_SelectionChanged"
                           VerticalAlignment="Center"
-                          Margin="0,0,10,0"/>
+                          Margin="0,0,10,0">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding DisplayName}"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
 
-                <TextBlock Text="RTA Style:" Foreground="#38BDF8" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11"/>
+                <TextBlock Text="RTA:" Foreground="#38BDF8" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11"/>
                 <ComboBox x:Name="CmbPopoutRtaStyle"
                           Width="195"
                           SelectionChanged="CmbPopoutRtaStyle_SelectionChanged"
                           VerticalAlignment="Center"
-                          Margin="0,0,10,0"/>
+                          Margin="0,0,10,0">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding DisplayName}"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
 
                 <TextBlock Text="Theme (T):" Foreground="#A855F7" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11"/>
                 <ComboBox x:Name="CmbPopoutTheme"
                           Width="185"
                           SelectionChanged="CmbPopoutTheme_SelectionChanged"
                           VerticalAlignment="Center"
-                          Margin="0,0,12,0">
+                          Margin="0,0,10,0">
                     <ComboBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border Width="24" Height="10" CornerRadius="3" Background="{Binding SwatchBrush}" BorderBrush="#334155" BorderThickness="1" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                <Ellipse Width="6" Height="6" Fill="{Binding EqAccentBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <Border Width="26" Height="10" CornerRadius="3" Background="{Binding SwatchBrush}" BorderBrush="#334155" BorderThickness="1" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <Ellipse Width="7" Height="7" Fill="{Binding EqAccentBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </DataTemplate>
@@ -71,12 +82,11 @@
                 </ComboBox>
 
                 <CheckBox x:Name="ChkPopoutEqOverlay"
-                          Content="EQ Overlay"
+                          Content="EQ Curve"
                           IsChecked="True"
-                          Checked="ChkPopoutEqOverlay_Changed"
-                          Unchecked="ChkPopoutEqOverlay_Changed"
+                          IsCheckedChanged="ChkPopoutEqOverlay_Changed"
                           VerticalAlignment="Center"
-                          Margin="0,0,12,0"/>
+                          Margin="0,0,10,0"/>
 
                 <Button x:Name="BtnToggleFullscreen"
                         Content="⛶ Fullscreen (F11)"
@@ -84,8 +94,8 @@
                         Background="#1E1B4B"
                         BorderBrush="#8B5CF6"
                         Foreground="#E0E7FF"
-                        Margin="0,0,8,0"
-                        Padding="10,4"/>
+                        Padding="10,4"
+                        Margin="0,0,6,0"/>
 
                 <Button Content="↙ Dock Back (Esc)"
                         Click="BtnDockBack_Click"

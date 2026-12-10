@@ -1,10 +1,9 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Threading;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
 using SkiaSharp;
-using SkiaSharp.Views.Desktop;
 using NulKastDeck.Audio;
 using NulKastDeck.Audio.Dsp;
 using NulKastDeck.Models;
@@ -19,16 +18,11 @@ public partial class VisualizerPopoutWindow : Window
     private readonly BiquadEqChain _eqChain;
     private readonly IReadOnlyList<EqBand> _bands;
     private readonly Action _onEqChanged;
+
     private readonly DispatcherTimer _hudHideTimer;
-
-    private bool _isInitialized;
     private bool _isFullscreen;
-    private WindowState _prevWindowState = WindowState.Normal;
-    private WindowStyle _prevWindowStyle = WindowStyle.SingleBorderWindow;
-    private ResizeMode _prevResizeMode = ResizeMode.CanResize;
-
+    private bool _isSyncing;
     private int _draggingBandIndex = -1;
-    private Point _lastMousePos;
     private DateTime _lastClickTime = DateTime.MinValue;
 
     public VisualizerPopoutWindow(
@@ -37,7 +31,7 @@ public partial class VisualizerPopoutWindow : Window
         BiquadEqChain eqChain,
         IReadOnlyList<EqBand> bands,
         Action onEqChanged,
-        bool startFullscreen)
+        bool startFullscreen = false)
     {
         _renderer = renderer;
         _snapshot = snapshot;
@@ -46,21 +40,24 @@ public partial class VisualizerPopoutWindow : Window
         _onEqChanged = onEqChanged;
 
         InitializeComponent();
-        Icon = AppIconGenerator.CreateWindowIconSource();
+        try { Icon = AppIconGenerator.CreateWindowIcon(); } catch { }
 
+        PopoutSkiaCanvas.RenderSurface += (canvas, w, h) =>
+            _renderer.Render(canvas, w, h, _snapshot, _eqChain, _bands);
+
+        _isSyncing = true;
         CmbPopoutMode.ItemsSource = VisualizerPalettes.ModeItems;
-        CmbPopoutMode.DisplayMemberPath = nameof(VisualizerModeItem.DisplayName);
         CmbPopoutMode.SelectedItem = VisualizerPalettes.ModeItems.FirstOrDefault(m => m.Mode == _renderer.Mode);
 
         CmbPopoutRtaStyle.ItemsSource = VisualizerPalettes.RtaStyleItems;
-        CmbPopoutRtaStyle.DisplayMemberPath = nameof(RtaStyleItem.DisplayName);
         CmbPopoutRtaStyle.SelectedItem = VisualizerPalettes.RtaStyleItems.FirstOrDefault(s => s.Style == _renderer.RtaStyle);
+        CmbPopoutRtaStyle.IsEnabled = _renderer.Mode == VisualizerMode.StudioRtaEq;
 
         CmbPopoutTheme.ItemsSource = VisualizerPalettes.ThemeItems;
         CmbPopoutTheme.SelectedItem = VisualizerPalettes.ThemeItems.FirstOrDefault(t => t.Theme == _renderer.Theme);
 
         ChkPopoutEqOverlay.IsChecked = _renderer.ShowEqCurveOverlay;
-        _isInitialized = true;
+        _isSyncing = false;
 
         _hudHideTimer = new DispatcherTimer
         {
@@ -68,29 +65,19 @@ public partial class VisualizerPopoutWindow : Window
         };
         _hudHideTimer.Tick += (_, _) =>
         {
-            if (!HudBar.IsMouseOver && _draggingBandIndex < 0)
+            if (_isFullscreen && !HudBar.IsPointerOver)
             {
-                HudBar.Visibility = Visibility.Collapsed;
-                if (_isFullscreen)
-                    Cursor = Cursors.None;
+                HudBar.IsVisible = false;
             }
             _hudHideTimer.Stop();
         };
-        _hudHideTimer.Start();
 
-        Loaded += (_, _) =>
-        {
-            if (startFullscreen)
-            {
-                SetFullscreen(true);
-            }
-        };
+        Closed += (_, _) => _hudHideTimer.Stop();
 
-        Closed += (_, _) =>
+        if (startFullscreen)
         {
-            _eqChain.SetSoloBand(-1);
-            _renderer.CursorSkiaPoint = null;
-        };
+            Opened += (_, _) => EnterFullscreen();
+        }
     }
 
     public bool IsFullscreen => _isFullscreen;
@@ -100,66 +87,55 @@ public partial class VisualizerPopoutWindow : Window
         PopoutSkiaCanvas.InvalidateVisual();
     }
 
-    public void SetFullscreen(bool fullscreen)
+    public void EnterFullscreen()
     {
-        if (_isFullscreen == fullscreen)
-            return;
-
-        _isFullscreen = fullscreen;
-        if (_isFullscreen)
-        {
-            _prevWindowState = WindowState;
-            _prevWindowStyle = WindowStyle;
-            _prevResizeMode = ResizeMode;
-
-            WindowStyle = WindowStyle.None;
-            ResizeMode = ResizeMode.NoResize;
-            WindowState = WindowState.Normal;
-            WindowState = WindowState.Maximized;
-            Topmost = true;
-
-            BtnToggleFullscreen.Content = "❐ Windowed (F11)";
-        }
-        else
-        {
-            Topmost = false;
-            WindowStyle = _prevWindowStyle;
-            ResizeMode = _prevResizeMode;
-            WindowState = _prevWindowState == WindowState.Maximized ? WindowState.Normal : _prevWindowState;
-            Cursor = Cursors.Arrow;
-
-            BtnToggleFullscreen.Content = "⛶ Fullscreen (F11)";
-        }
-
+        if (_isFullscreen) return;
+        _isFullscreen = true;
+        SystemDecorations = SystemDecorations.None;
+        WindowState = WindowState.FullScreen;
+        BtnToggleFullscreen.Content = "❐ Windowed (F11)";
         ShowHudTemporarily();
     }
 
-    public void ToggleFullscreen() => SetFullscreen(!_isFullscreen);
+    public void ExitFullscreen()
+    {
+        if (!_isFullscreen) return;
+        _isFullscreen = false;
+        WindowState = WindowState.Normal;
+        SystemDecorations = SystemDecorations.Full;
+        BtnToggleFullscreen.Content = "⛶ Fullscreen (F11)";
+        HudBar.IsVisible = true;
+        _hudHideTimer.Stop();
+    }
+
+    public void ToggleFullscreen()
+    {
+        if (_isFullscreen) ExitFullscreen();
+        else EnterFullscreen();
+    }
 
     private void ShowHudTemporarily()
     {
-        HudBar.Visibility = Visibility.Visible;
-        Cursor = Cursors.Arrow;
-        _hudHideTimer.Stop();
-        _hudHideTimer.Start();
-    }
-
-    private void Window_MouseMove(object sender, MouseEventArgs e)
-    {
-        Point pos = e.GetPosition(this);
-        if ((pos - _lastMousePos).Length > 3.0)
+        HudBar.IsVisible = true;
+        if (_isFullscreen)
         {
-            _lastMousePos = pos;
-            ShowHudTemporarily();
+            _hudHideTimer.Stop();
+            _hudHideTimer.Start();
         }
     }
 
-    private void Window_KeyDown(object sender, KeyEventArgs e)
+    private void Window_PointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_isFullscreen) ShowHudTemporarily();
+    }
+
+    private void Window_KeyDown(object? sender, KeyEventArgs e)
     {
         switch (e.Key)
         {
             case Key.Escape:
-                Close();
+                if (_isFullscreen) ExitFullscreen();
+                else Close();
                 e.Handled = true;
                 break;
 
@@ -209,30 +185,21 @@ public partial class VisualizerPopoutWindow : Window
         CmbPopoutMode.SelectedItem = VisualizerPalettes.ModeItems.FirstOrDefault(m => m.Mode == mode);
     }
 
-    private void PopoutSkiaCanvas_PaintSurface(object? sender, SKPaintSurfaceEventArgs e)
-    {
-        _renderer.Render(
-            e.Surface.Canvas,
-            e.Info.Width,
-            e.Info.Height,
-            _snapshot,
-            _eqChain,
-            _bands);
-    }
+    // ======================= INTERACTIVE 2D EQ DRAGGING ON POPOUT CANVAS =======================
 
-    private SKRect GetCanvasPlotRect()
+    private SKRect GetPlotRect()
     {
-        var dpi = VisualTreeHelper.GetDpi(PopoutSkiaCanvas);
-        float w = (float)(PopoutSkiaCanvas.ActualWidth * dpi.DpiScaleX);
-        float h = (float)(PopoutSkiaCanvas.ActualHeight * dpi.DpiScaleY);
+        double scale = PopoutSkiaCanvas.CurrentScale;
+        float w = (float)(PopoutSkiaCanvas.Bounds.Width * scale);
+        float h = (float)(PopoutSkiaCanvas.Bounds.Height * scale);
         return new SKRect(48f, 32f, w - 24f, h - 34f);
     }
 
-    private Point ToSkiaPoint(MouseEventArgs e)
+    private Point ToSkiaPoint(PointerEventArgs e)
     {
         Point pt = e.GetPosition(PopoutSkiaCanvas);
-        var dpi = VisualTreeHelper.GetDpi(PopoutSkiaCanvas);
-        return new Point(pt.X * dpi.DpiScaleX, pt.Y * dpi.DpiScaleY);
+        double scale = PopoutSkiaCanvas.CurrentScale;
+        return new Point(pt.X * scale, pt.Y * scale);
     }
 
     private int FindNearestBandNode(Point skPt, SKRect rect, out double distance)
@@ -260,34 +227,33 @@ public partial class VisualizerPopoutWindow : Window
         return best;
     }
 
-    private void PopoutSkiaCanvas_MouseDown(object sender, MouseButtonEventArgs e)
+    private void PopoutSkiaCanvas_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        ShowHudTemporarily();
-
-        SKRect rect = GetCanvasPlotRect();
+        SKRect rect = GetPlotRect();
         Point pt = ToSkiaPoint(e);
-        int idx = _renderer.ShowEqCurveOverlay
-            ? FindNearestBandNode(pt, rect, out double nodeDist)
-            : -1;
-        double dist = idx >= 0 ? FindDistance(pt, rect) : double.MaxValue;
+        var props = e.GetCurrentPoint(PopoutSkiaCanvas).Properties;
 
-        if (idx >= 0 && dist <= 28.0)
+        if (_renderer.ShowEqCurveOverlay)
         {
-            if (e.RightButton == MouseButtonState.Pressed)
+            int idx = FindNearestBandNode(pt, rect, out double dist);
+            if (idx >= 0 && dist <= 28.0)
             {
-                _bands[idx].ResetToDefault();
-                _onEqChanged();
+                if (props.IsRightButtonPressed)
+                {
+                    _bands[idx].ResetToDefault();
+                    _onEqChanged();
+                    return;
+                }
+
+                _draggingBandIndex = idx;
+                _renderer.HoveredBandIndex = idx;
+                e.Pointer.Capture(PopoutSkiaCanvas);
+                UpdateDraggedBand2D(pt, rect, e.KeyModifiers);
                 return;
             }
-
-            _draggingBandIndex = idx;
-            _renderer.HoveredBandIndex = idx;
-            PopoutSkiaCanvas.CaptureMouse();
-            UpdateDraggedBand2D(pt, rect);
-            return;
         }
 
-        if (e.LeftButton == MouseButtonState.Pressed)
+        if (props.IsLeftButtonPressed)
         {
             if ((DateTime.UtcNow - _lastClickTime).TotalMilliseconds < 320)
             {
@@ -301,21 +267,16 @@ public partial class VisualizerPopoutWindow : Window
         }
     }
 
-    private double FindDistance(Point skPt, SKRect rect)
+    private void PopoutSkiaCanvas_PointerMoved(object? sender, PointerEventArgs e)
     {
-        FindNearestBandNode(skPt, rect, out double dist);
-        return dist;
-    }
-
-    private void PopoutSkiaCanvas_MouseMove(object sender, MouseEventArgs e)
-    {
-        SKRect rect = GetCanvasPlotRect();
+        SKRect rect = GetPlotRect();
         Point pt = ToSkiaPoint(e);
         _renderer.CursorSkiaPoint = new SKPoint((float)pt.X, (float)pt.Y);
 
-        if (_draggingBandIndex >= 0 && e.LeftButton == MouseButtonState.Pressed)
+        var props = e.GetCurrentPoint(PopoutSkiaCanvas).Properties;
+        if (_draggingBandIndex >= 0 && props.IsLeftButtonPressed)
         {
-            UpdateDraggedBand2D(pt, rect);
+            UpdateDraggedBand2D(pt, rect, e.KeyModifiers);
         }
         else if (_renderer.ShowEqCurveOverlay)
         {
@@ -324,22 +285,22 @@ public partial class VisualizerPopoutWindow : Window
         }
     }
 
-    private void PopoutSkiaCanvas_MouseUp(object sender, MouseButtonEventArgs e)
+    private void PopoutSkiaCanvas_PointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         if (_draggingBandIndex >= 0)
         {
             _draggingBandIndex = -1;
             _eqChain.SetSoloBand(-1);
-            PopoutSkiaCanvas.ReleaseMouseCapture();
+            e.Pointer.Capture(null);
             _onEqChanged();
         }
     }
 
-    private void PopoutSkiaCanvas_MouseWheel(object sender, MouseWheelEventArgs e)
+    private void PopoutSkiaCanvas_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
         if (!_renderer.ShowEqCurveOverlay) return;
 
-        SKRect rect = GetCanvasPlotRect();
+        SKRect rect = GetPlotRect();
         Point pt = ToSkiaPoint(e);
         int idx = _draggingBandIndex >= 0
             ? _draggingBandIndex
@@ -347,7 +308,7 @@ public partial class VisualizerPopoutWindow : Window
 
         if (idx >= 0)
         {
-            double step = e.Delta > 0 ? 0.18 : -0.18;
+            double step = e.Delta.Y > 0 ? 0.18 : -0.18;
             _bands[idx].QFactor = Math.Clamp(_bands[idx].QFactor + step, 0.30, 8.00);
             _renderer.HoveredBandIndex = idx;
             _onEqChanged();
@@ -355,14 +316,14 @@ public partial class VisualizerPopoutWindow : Window
         }
     }
 
-    private void PopoutSkiaCanvas_MouseLeave(object sender, MouseEventArgs e)
+    private void PopoutSkiaCanvas_PointerExited(object? sender, PointerEventArgs e)
     {
         _renderer.CursorSkiaPoint = null;
         if (_draggingBandIndex < 0)
             _renderer.HoveredBandIndex = -1;
     }
 
-    private void UpdateDraggedBand2D(Point skPt, SKRect rect)
+    private void UpdateDraggedBand2D(Point skPt, SKRect rect, KeyModifiers modifiers)
     {
         if (_draggingBandIndex < 0 || _draggingBandIndex >= _bands.Count)
             return;
@@ -373,14 +334,11 @@ public partial class VisualizerPopoutWindow : Window
         double normalizedY = (zeroDbY - skPt.Y) / (rect.Height * 0.5);
         band.GainDb = Math.Clamp(normalizedY * dbRange, -15.0, 15.0);
 
-        // Horizontal 2D frequency sweep bounded gently between neighboring bands
         double minFreq = _draggingBandIndex == 0 ? 22.0 : _bands[_draggingBandIndex - 1].Frequency * 1.12;
         double maxFreq = _draggingBandIndex == _bands.Count - 1 ? 19000.0 : _bands[_draggingBandIndex + 1].Frequency * 0.88;
-        double targetFreq = Math.Clamp(SkiaVisualizerRenderer.XToFreq((float)skPt.X, rect), minFreq, maxFreq);
-        band.Frequency = targetFreq;
+        band.Frequency = Math.Clamp(SkiaVisualizerRenderer.XToFreq((float)skPt.X, rect), minFreq, maxFreq);
 
-        // Shift + Drag = Solo / Audition Band Mode
-        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        if (modifiers.HasFlag(KeyModifiers.Shift))
         {
             _eqChain.SetSoloBand(_draggingBandIndex, band.Frequency, band.QFactor);
         }
@@ -388,44 +346,40 @@ public partial class VisualizerPopoutWindow : Window
         {
             _eqChain.SetSoloBand(-1);
         }
-
-        _onEqChanged();
     }
 
-    private void CmbPopoutMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    // ======================= HUD BAR HANDLERS =======================
+
+    private void CmbPopoutMode_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!_isInitialized) return;
+        if (_isSyncing) return;
         if (CmbPopoutMode.SelectedItem is VisualizerModeItem item)
         {
             _renderer.Mode = item.Mode;
+            CmbPopoutRtaStyle.IsEnabled = item.Mode == VisualizerMode.StudioRtaEq;
         }
     }
 
-    private void CmbPopoutRtaStyle_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void CmbPopoutRtaStyle_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!_isInitialized) return;
+        if (_isSyncing) return;
         if (CmbPopoutRtaStyle.SelectedItem is RtaStyleItem item)
-        {
             _renderer.RtaStyle = item.Style;
-        }
     }
 
-    private void CmbPopoutTheme_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void CmbPopoutTheme_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!_isInitialized) return;
+        if (_isSyncing) return;
         if (CmbPopoutTheme.SelectedItem is VisualizerThemeItem item)
-        {
             _renderer.Theme = item.Theme;
-        }
     }
 
-    private void ChkPopoutEqOverlay_Changed(object sender, RoutedEventArgs e)
+    private void ChkPopoutEqOverlay_Changed(object? sender, RoutedEventArgs e)
     {
-        if (!_isInitialized || _renderer == null) return;
+        if (_isSyncing) return;
         _renderer.ShowEqCurveOverlay = ChkPopoutEqOverlay.IsChecked == true;
     }
 
-    private void BtnToggleFullscreen_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
-
-    private void BtnDockBack_Click(object sender, RoutedEventArgs e) => Close();
+    private void BtnToggleFullscreen_Click(object? sender, RoutedEventArgs e) => ToggleFullscreen();
+    private void BtnDockBack_Click(object? sender, RoutedEventArgs e) => Close();
 }

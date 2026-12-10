@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using NulKastDeck.Audio.Dsp;
@@ -15,10 +16,9 @@ public class AudioDeviceItem
 }
 
 /// <summary>
-/// Self-contained C# real-time DSP audio router and procedural test synth.
-/// Can route any Windows Capture / Virtual Cable / Loopback device through the
-/// BiquadEqChain to any physical output device, or generate a live synth groove
-/// to audition the internal C# DSP equalizer immediately.
+/// Cross-platform C# real-time DSP audio router and procedural test synth.
+/// - Windows: NAudio WASAPI Capture/Loopback -> BiquadEqChain -> WasapiOut
+/// - Linux: PipeWire/PulseAudio parec -> BiquadEqChain -> pacat (+ direct visual tap fallback)
 /// </summary>
 public class InternalDspRouter : IDisposable
 {
@@ -30,10 +30,23 @@ public class InternalDspRouter : IDisposable
     private WasapiOut? _synthOut;
     private SynthGrooveProvider? _synthProvider;
 
+    // Linux PipeWire/PulseAudio pipe state
+    private Process? _linuxInProc;
+    private Process? _linuxOutProc;
+    private CancellationTokenSource? _linuxRouteCts;
+    private Process? _linuxSynthOutProc;
+    private CancellationTokenSource? _linuxSynthCts;
+
     public InternalDspRouter(BiquadEqChain eqChain)
     {
         _eqChain = eqChain;
     }
+
+    /// <summary>
+    /// Optional real-time PCM tap (interleaved stereo float[], floatCount, sampleRate)
+    /// so Linux systems without a PulseAudio monitor still visualize the built-in Test Synth at 60 FPS.
+    /// </summary>
+    public Action<float[], int, int>? OnAudioTap { get; set; }
 
     public bool IsRouting { get; private set; }
     public bool IsTestSynthPlaying { get; private set; }
@@ -42,6 +55,9 @@ public class InternalDspRouter : IDisposable
     public void StartRouting(MMDevice inputDevice, bool isLoopbackInput, MMDevice outputDevice, int latencyMs = 25)
     {
         StopRouting();
+
+        if (!OperatingSystem.IsWindows())
+            return;
 
         try
         {
@@ -87,22 +103,100 @@ public class InternalDspRouter : IDisposable
         }
     }
 
-    public void StopRouting()
+    public void StartLinuxRouting(string inputSourceId, string outputSinkId)
     {
-        try
-        {
-            _capture?.StopRecording();
-            _capture?.Dispose();
-        }
-        catch { }
-        _capture = null;
+        StopRouting();
+        if (!OperatingSystem.IsLinux())
+            return;
 
         try
         {
-            _waveOut?.Stop();
-            _waveOut?.Dispose();
+            var cts = new CancellationTokenSource();
+            _linuxRouteCts = cts;
+
+            _linuxInProc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "parec",
+                Arguments = $"--format=float32le --rate=48000 --channels=2 --latency-msec=20 -d {inputSourceId}",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+
+            _linuxOutProc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "pacat",
+                Arguments = $"--playback --format=float32le --rate=48000 --channels=2 --latency-msec=25 --client-name=NulKast-Deck -d {outputSinkId}",
+                RedirectStandardInput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+
+            if (_linuxInProc == null || _linuxOutProc == null)
+            {
+                StopRouting();
+                StatusText = "Linux DSP routing requires 'parec' and 'pacat' (pulseaudio-utils / pipewire-pulse).";
+                return;
+            }
+
+            IsRouting = true;
+            StatusText = $"Linux DSP Route: {inputSourceId} -> BiQuad EQ -> {outputSinkId}";
+
+            var inStream = _linuxInProc.StandardOutput.BaseStream;
+            var outStream = _linuxOutProc.StandardInput.BaseStream;
+            _ = Task.Run(() =>
+            {
+                byte[] buf = new byte[4096];
+                float[] samples = new float[1024];
+                try
+                {
+                    while (!cts.IsCancellationRequested)
+                    {
+                        int read = inStream.Read(buf, 0, buf.Length);
+                        if (read <= 0) break;
+                        int floatCount = (read / 8) * 2;
+                        if (floatCount <= 0) continue;
+                        Buffer.BlockCopy(buf, 0, samples, 0, floatCount * 4);
+                        _eqChain.ProcessStereoBuffer(samples.AsSpan(0, floatCount), 2);
+                        OnAudioTap?.Invoke(samples, floatCount, 48000);
+                        Buffer.BlockCopy(samples, 0, buf, 0, floatCount * 4);
+                        outStream.Write(buf, 0, floatCount * 4);
+                    }
+                }
+                catch { }
+            }, cts.Token);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            StopRouting();
+            StatusText = $"Linux DSP Route Error: {ex.Message}";
+        }
+    }
+
+    public void StopRouting()
+    {
+        if (_linuxRouteCts != null)
+        {
+            try { _linuxRouteCts.Cancel(); _linuxRouteCts.Dispose(); } catch { }
+            _linuxRouteCts = null;
+        }
+        if (_linuxInProc != null)
+        {
+            try { if (!_linuxInProc.HasExited) _linuxInProc.Kill(true); _linuxInProc.Dispose(); } catch { }
+            _linuxInProc = null;
+        }
+        if (_linuxOutProc != null)
+        {
+            try { if (!_linuxOutProc.HasExited) _linuxOutProc.Kill(true); _linuxOutProc.Dispose(); } catch { }
+            _linuxOutProc = null;
+        }
+
+        try { _capture?.StopRecording(); _capture?.Dispose(); } catch { }
+        _capture = null;
+
+        try { _waveOut?.Stop(); _waveOut?.Dispose(); } catch { }
         _waveOut = null;
         _bufferedProvider = null;
         IsRouting = false;
@@ -110,49 +204,127 @@ public class InternalDspRouter : IDisposable
             StatusText = "Internal DSP Standby";
     }
 
-    public void ToggleTestSynth(MMDevice? outputDevice = null)
+    public void ToggleTestSynth(MMDevice? outputDevice = null, string? linuxSinkId = null)
     {
         if (IsTestSynthPlaying)
-        {
             StopTestSynth();
-        }
         else
-        {
-            StartTestSynth(outputDevice);
-        }
+            StartTestSynth(outputDevice, linuxSinkId);
     }
 
-    public void StartTestSynth(MMDevice? outputDevice = null)
+    public void StartTestSynth(MMDevice? outputDevice = null, string? linuxSinkId = null)
     {
         StopTestSynth();
+
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                using var enumerator = new MMDeviceEnumerator();
+                MMDevice target = outputDevice ?? enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+
+                _synthProvider = new SynthGrooveProvider(48000, _eqChain);
+                _synthOut = new WasapiOut(target, AudioClientShareMode.Shared, true, 25);
+                _synthOut.Init(_synthProvider);
+                _synthOut.Play();
+
+                IsTestSynthPlaying = true;
+                StatusText = $"Internal C# DSP Synth Active -> {target.FriendlyName}";
+            }
+            catch (Exception ex)
+            {
+                StopTestSynth();
+                StatusText = $"Synth Error: {ex.Message}";
+            }
+            return;
+        }
+
+        // Linux: stream procedural 118 BPM synth into pacat (if installed) + live visual tap
+        var cts = new CancellationTokenSource();
+        _linuxSynthCts = cts;
+        var synth = new SynthGrooveProvider(48000, _eqChain);
+        _synthProvider = synth;
+
+        Stream? outStream = null;
         try
         {
-            using var enumerator = new MMDeviceEnumerator();
-            MMDevice target = outputDevice ?? enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-
-            _synthProvider = new SynthGrooveProvider(48000, _eqChain);
-            _synthOut = new WasapiOut(target, AudioClientShareMode.Shared, true, 25);
-            _synthOut.Init(_synthProvider);
-            _synthOut.Play();
-
-            IsTestSynthPlaying = true;
-            StatusText = $"Internal C# DSP Synth Active -> {target.FriendlyName}";
+            string sinkArg = string.IsNullOrWhiteSpace(linuxSinkId) || linuxSinkId == "@DEFAULT_SINK@"
+                ? ""
+                : $" -d {linuxSinkId}";
+            _linuxSynthOutProc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "pacat",
+                Arguments = $"--playback --format=float32le --rate=48000 --channels=2 --latency-msec=25 --client-name=NulKast-Deck{sinkArg}",
+                RedirectStandardInput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            outStream = _linuxSynthOutProc?.StandardInput.BaseStream;
         }
-        catch (Exception ex)
+        catch
         {
-            StopTestSynth();
-            StatusText = $"Synth Error: {ex.Message}";
+            _linuxSynthOutProc = null;
         }
+
+        IsTestSynthPlaying = true;
+        StatusText = outStream != null
+            ? "Internal C# DSP Synth Active (PipeWire/PulseAudio)"
+            : "Internal C# DSP Synth Active (Visual Tap Mode — install pulseaudio-utils for audio out)";
+
+        _ = Task.Run(async () =>
+        {
+            const int framesPerChunk = 960; // 20ms @ 48kHz
+            float[] floatBuf = new float[framesPerChunk * 2];
+            byte[] byteBuf = new byte[floatBuf.Length * 4];
+            var sw = Stopwatch.StartNew();
+            long chunksSent = 0;
+
+            try
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    synth.Read(floatBuf, 0, floatBuf.Length);
+                    OnAudioTap?.Invoke(floatBuf, floatBuf.Length, 48000);
+
+                    if (outStream != null)
+                    {
+                        try
+                        {
+                            Buffer.BlockCopy(floatBuf, 0, byteBuf, 0, byteBuf.Length);
+                            outStream.Write(byteBuf, 0, byteBuf.Length);
+                        }
+                        catch
+                        {
+                            outStream = null;
+                        }
+                    }
+
+                    chunksSent++;
+                    double targetMs = chunksSent * 20.0;
+                    int delay = (int)(targetMs - sw.Elapsed.TotalMilliseconds);
+                    if (delay > 1)
+                        await Task.Delay(delay, cts.Token);
+                }
+            }
+            catch { }
+        }, cts.Token);
     }
 
     public void StopTestSynth()
     {
-        try
+        if (_linuxSynthCts != null)
         {
-            _synthOut?.Stop();
-            _synthOut?.Dispose();
+            try { _linuxSynthCts.Cancel(); _linuxSynthCts.Dispose(); } catch { }
+            _linuxSynthCts = null;
         }
-        catch { }
+        if (_linuxSynthOutProc != null)
+        {
+            try { if (!_linuxSynthOutProc.HasExited) _linuxSynthOutProc.Kill(true); _linuxSynthOutProc.Dispose(); } catch { }
+            _linuxSynthOutProc = null;
+        }
+
+        try { _synthOut?.Stop(); _synthOut?.Dispose(); } catch { }
         _synthOut = null;
         _synthProvider = null;
         IsTestSynthPlaying = false;
@@ -191,11 +363,6 @@ public class InternalDspRouter : IDisposable
         }
     }
 
-    /// <summary>
-    /// Procedural full-spectrum synthwave groove (Sub-Bass Kick + Arp Bass + Chords + Crisp Hi-Hats)
-    /// processed directly through the C# BiquadEqChain so the user can audition the internal DSP EQ
-    /// across 31Hz - 16kHz immediately without needing external audio routing.
-    /// </summary>
     private sealed class SynthGrooveProvider : ISampleProvider
     {
         private readonly BiquadEqChain _eq;
@@ -206,7 +373,6 @@ public class InternalDspRouter : IDisposable
         private double _leadPhase;
         private double _padPhase1, _padPhase2, _padPhase3;
 
-        // Synthwave minor progression frequencies
         private static readonly double[] BassNotes =
         {
             55.0, 55.0, 110.0, 55.0,  65.41, 65.41, 130.81, 65.41,
@@ -230,7 +396,7 @@ public class InternalDspRouter : IDisposable
         public int Read(float[] buffer, int offset, int count)
         {
             int sr = WaveFormat.SampleRate;
-            double samplesPerSixteenth = sr * (60.0 / 118.0) / 4.0; // 118 BPM
+            double samplesPerSixteenth = sr * (60.0 / 118.0) / 4.0;
 
             for (int i = 0; i < count; i += 2)
             {
@@ -238,7 +404,6 @@ public class InternalDspRouter : IDisposable
                 int step = (int)stepPos % 16;
                 double stepFrac = stepPos - Math.Floor(stepPos);
 
-                // 1. Punchy 4-on-the-floor Kick (35Hz - 140Hz sweep)
                 int beatStep = step % 4;
                 double beatFrac = (stepPos % 4.0) / 4.0;
                 double kick = 0.0;
@@ -250,7 +415,6 @@ public class InternalDspRouter : IDisposable
                     kick = Math.Sin(_kickPhase) * kEnv * 0.55;
                 }
 
-                // 2. Crisp Snare & 16th Hi-Hat (2kHz - 16kHz air)
                 double noise = _rng.NextDouble() * 2.0 - 1.0;
                 double hatEnv = Math.Exp(-stepFrac * (step % 2 == 1 ? 14.0 : 32.0));
                 double hat = noise * hatEnv * (step % 2 == 1 ? 0.14 : 0.07);
@@ -262,14 +426,12 @@ public class InternalDspRouter : IDisposable
                     snare = (noise * 0.8 + Math.Sin(_kickPhase * 2.3) * 0.3) * sEnv * 0.28;
                 }
 
-                // 3. Sawtooth Sub/Mid Bassline (55Hz - 400Hz)
                 double bassFreq = BassNotes[step];
                 _bassPhase = (_bassPhase + bassFreq / sr) % 1.0;
                 double rawSaw = 2.0 * _bassPhase - 1.0;
                 double bassEnv = Math.Exp(-stepFrac * 5.5);
                 double bass = Math.Tanh(rawSaw * 1.8) * bassEnv * 0.26;
 
-                // 4. Shimmering Stereo Arp + Pad (220Hz - 4kHz)
                 double arpFreq = ArpNotes[step];
                 _leadPhase += 2.0 * Math.PI * arpFreq / sr;
                 double arpEnv = Math.Exp(-stepFrac * 8.0);
@@ -291,7 +453,6 @@ public class InternalDspRouter : IDisposable
                 _sampleIndex++;
             }
 
-            // Run directly through our C# 10-band BiQuad Equalizer Chain!
             _eq.ProcessStereoBuffer(buffer.AsSpan(offset, count), 2);
             return count;
         }

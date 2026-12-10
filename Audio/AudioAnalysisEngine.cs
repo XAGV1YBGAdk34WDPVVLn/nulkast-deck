@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NAudio.CoreAudioApi;
 using NAudio.Dsp;
 using NAudio.Wave;
@@ -79,6 +80,8 @@ public class AudioAnalysisEngine : IDisposable
     private readonly object _dataLock = new();
 
     private WasapiLoopbackCapture? _loopback;
+    private Process? _linuxParecProc;
+    private CancellationTokenSource? _linuxCaptureCts;
     private int _ringWritePos;
     private int _sampleRate = 48000;
 
@@ -155,6 +158,12 @@ public class AudioAnalysisEngine : IDisposable
     {
         StopLoopback();
 
+        if (!OperatingSystem.IsWindows())
+        {
+            StartLinuxLoopback(null);
+            return;
+        }
+
         try
         {
             _loopback = device != null
@@ -168,8 +177,110 @@ public class AudioAnalysisEngine : IDisposable
         catch { }
     }
 
+    public void StartLinuxLoopback(string? monitorSourceName = null)
+    {
+        StopLoopback();
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        string source = string.IsNullOrWhiteSpace(monitorSourceName)
+            ? "@DEFAULT_MONITOR@"
+            : (monitorSourceName.EndsWith(".monitor", StringComparison.Ordinal) || monitorSourceName.StartsWith("@", StringComparison.Ordinal)
+                ? monitorSourceName
+                : monitorSourceName + ".monitor");
+
+        var cts = new CancellationTokenSource();
+        _linuxCaptureCts = cts;
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "parec",
+                Arguments = $"--format=float32le --rate=48000 --channels=2 --latency-msec=20 -d {source}",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            var proc = Process.Start(psi);
+            if (proc == null)
+                return;
+
+            _linuxParecProc = proc;
+            _sampleRate = 48000;
+
+            _ = Task.Run(() =>
+            {
+                byte[] buf = new byte[4096];
+                float[] samples = new float[1024];
+                var stream = proc.StandardOutput.BaseStream;
+                try
+                {
+                    while (!cts.IsCancellationRequested && !proc.HasExited)
+                    {
+                        int read = stream.Read(buf, 0, buf.Length);
+                        if (read <= 0) break;
+                        int floatCount = (read / 8) * 2; // stereo float32 frames
+                        if (floatCount <= 0) continue;
+                        Buffer.BlockCopy(buf, 0, samples, 0, floatCount * 4);
+                        FeedInterleavedStereo(samples, floatCount, 48000);
+                    }
+                }
+                catch { }
+            }, cts.Token);
+        }
+        catch { }
+    }
+
+    public void FeedInterleavedStereo(float[] interleavedStereo, int floatCount, int sampleRate)
+    {
+        int frameCount = floatCount / 2;
+        if (frameCount <= 0) return;
+
+        _sampleRate = sampleRate;
+        float sumSqL = 0f, sumSqR = 0f;
+        float maxL = 0f, maxR = 0f;
+
+        lock (_dataLock)
+        {
+            for (int f = 0; f < frameCount; f++)
+            {
+                float l = interleavedStereo[f * 2];
+                float r = interleavedStereo[f * 2 + 1];
+
+                _ringLeft[_ringWritePos] = l;
+                _ringRight[_ringWritePos] = r;
+                _ringWritePos = (_ringWritePos + 1) & (FftLength - 1);
+
+                sumSqL += l * l;
+                sumSqR += r * r;
+                float absL = Math.Abs(l);
+                float absR = Math.Abs(r);
+                if (absL > maxL) maxL = absL;
+                if (absR > maxR) maxR = absR;
+            }
+
+            _leftRms = (float)Math.Sqrt(sumSqL / frameCount);
+            _rightRms = (float)Math.Sqrt(sumSqR / frameCount);
+            _leftPeak = Math.Max(maxL, _leftPeak * 0.88f);
+            _rightPeak = Math.Max(maxR, _rightPeak * 0.88f);
+        }
+    }
+
     public void StopLoopback()
     {
+        if (_linuxCaptureCts != null)
+        {
+            try { _linuxCaptureCts.Cancel(); _linuxCaptureCts.Dispose(); } catch { }
+            _linuxCaptureCts = null;
+        }
+        if (_linuxParecProc != null)
+        {
+            try { if (!_linuxParecProc.HasExited) _linuxParecProc.Kill(true); _linuxParecProc.Dispose(); } catch { }
+            _linuxParecProc = null;
+        }
         if (_loopback != null)
         {
             try

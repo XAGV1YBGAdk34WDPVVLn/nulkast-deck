@@ -5,10 +5,16 @@ using NulKastDeck.Models;
 
 namespace NulKastDeck.Audio.EqEngines;
 
+/// <summary>
+/// Cross-platform system-wide EQ bridge:
+/// - Windows: Live Equalizer APO sync (C:\Program Files\EqualizerAPO\config\nulkast_deck_eq.txt)
+/// - Linux: Live PipeWire filter-chain parametric EQ config (~/.config/pipewire/pipewire.conf.d/99-nulkast-deck-eq.conf)
+/// </summary>
 public class EqualizerApoService
 {
     private const string DefaultApoConfigDir = @"C:\Program Files\EqualizerAPO\config";
     private const string NulKastDeckIncludeFile = "nulkast_deck_eq.txt";
+    private const string LinuxPipeWireEqFile = "99-nulkast-deck-eq.conf";
 
     private string _configDir;
     private DateTime _lastWriteTime = DateTime.MinValue;
@@ -16,34 +22,44 @@ public class EqualizerApoService
 
     public EqualizerApoService()
     {
-        if (Directory.Exists(DefaultApoConfigDir))
+        if (OperatingSystem.IsWindows())
         {
-            _configDir = DefaultApoConfigDir;
-            IsApoInstalled = true;
+            if (Directory.Exists(DefaultApoConfigDir))
+            {
+                _configDir = DefaultApoConfigDir;
+                IsApoInstalled = true;
+            }
+            else
+            {
+                _configDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "EqualizerAPO_Export");
+                Directory.CreateDirectory(_configDir);
+                IsApoInstalled = false;
+            }
         }
         else
         {
-            _configDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "EqualizerAPO_Export");
-            Directory.CreateDirectory(_configDir);
-            IsApoInstalled = false;
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            _configDir = Path.Combine(home, ".config", "pipewire", "pipewire.conf.d");
+            try
+            {
+                Directory.CreateDirectory(_configDir);
+                IsApoInstalled = true;
+            }
+            catch
+            {
+                _configDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PipeWire_EQ_Export");
+                Directory.CreateDirectory(_configDir);
+                IsApoInstalled = false;
+            }
         }
     }
 
     public bool IsApoInstalled { get; private set; }
     public string ConfigDirectory => _configDir;
-    public string ActiveIncludeFilePath => Path.Combine(_configDir, NulKastDeckIncludeFile);
+    public string ActiveIncludeFilePath => OperatingSystem.IsWindows()
+        ? Path.Combine(_configDir, NulKastDeckIncludeFile)
+        : Path.Combine(_configDir, LinuxPipeWireEqFile);
     public string StatusMessage { get; private set; } = "Ready";
-
-    public void SetCustomDirectory(string path)
-    {
-        if (Directory.Exists(path))
-        {
-            _configDir = path;
-            IsApoInstalled = File.Exists(Path.Combine(path, "config.txt")) ||
-                             File.Exists(Path.Combine(Directory.GetParent(path)?.FullName ?? "", "Editor.exe"));
-            StatusMessage = $"Target: {_configDir}";
-        }
-    }
 
     public string BuildApoConfigContent(
         bool isEnabled,
@@ -80,13 +96,11 @@ public class EqualizerApoService
             sb.AppendLine("Channel: all");
         }
 
-        // Sub-Bass Shelf
         if (Math.Abs(bassBoostDb) > 0.05)
         {
             sb.AppendLine(string.Format(inv, "Filter 1: ON LSC Fc 75.0 Hz Gain {0:0.00} dB Q 0.75", bassBoostDb));
         }
 
-        // 10 Parametric / Shelf Bands
         for (int i = 0; i < bands.Count; i++)
         {
             var b = bands[i];
@@ -98,11 +112,81 @@ public class EqualizerApoService
                 i + 2, type, b.Frequency, b.GainDb, q));
         }
 
-        // Treble Air Tilt Shelf
         if (Math.Abs(trebleTiltDb) > 0.05)
         {
             sb.AppendLine(string.Format(inv, "Filter 12: ON HSC Fc 6500.0 Hz Gain {0:0.00} dB Q 0.71", trebleTiltDb));
         }
+
+        return sb.ToString();
+    }
+
+    public string BuildPipeWireFilterChainContent(
+        bool isEnabled,
+        double preampDb,
+        double bassBoostDb,
+        double trebleTiltDb,
+        double globalQ,
+        IReadOnlyList<EqBand> bands)
+    {
+        var sb = new StringBuilder();
+        var inv = CultureInfo.InvariantCulture;
+
+        sb.AppendLine("# NulKast-Deck PipeWire Parametric EQ Filter-Chain");
+        sb.AppendLine($"# Updated: {DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}");
+        sb.AppendLine("context.modules = [");
+        sb.AppendLine("  { name = libpipewire-module-filter-chain");
+        sb.AppendLine("    args = {");
+        sb.AppendLine("      node.description = \"NulKast-Deck 10-Band Parametric EQ\"");
+        sb.AppendLine("      media.name       = \"NulKast-Deck EQ\"");
+        sb.AppendLine("      filter.graph = {");
+        sb.AppendLine("        nodes = [");
+
+        double effectivePreamp = isEnabled ? preampDb : 0.0;
+        sb.AppendLine(string.Format(inv,
+            "          {{ type = builtin name = eq_preamp label = bq_highshelf control = {{ \"Freq\" = 0.0 \"Q\" = 1.0 \"Gain\" = {0:0.00} }} }}",
+            effectivePreamp));
+
+        double subGain = isEnabled ? bassBoostDb : 0.0;
+        sb.AppendLine(string.Format(inv,
+            "          {{ type = builtin name = eq_sub label = bq_lowshelf control = {{ \"Freq\" = 75.0 \"Q\" = 0.75 \"Gain\" = {0:0.00} }} }}",
+            subGain));
+
+        for (int i = 0; i < bands.Count; i++)
+        {
+            var b = bands[i];
+            double q = Math.Clamp(b.QFactor * globalQ, 0.25, 10.0);
+            double gain = isEnabled ? b.GainDb : 0.0;
+            string label = i == 0 ? "bq_lowshelf" : i == bands.Count - 1 ? "bq_highshelf" : "bq_peaking";
+            sb.AppendLine(string.Format(inv,
+                "          {{ type = builtin name = eq_band_{0} label = {1} control = {{ \"Freq\" = {2:0.0} \"Q\" = {3:0.00} \"Gain\" = {4:0.00} }} }}",
+                i + 1, label, b.Frequency, q, gain));
+        }
+
+        double airGain = isEnabled ? trebleTiltDb : 0.0;
+        sb.AppendLine(string.Format(inv,
+            "          {{ type = builtin name = eq_air label = bq_highshelf control = {{ \"Freq\" = 6500.0 \"Q\" = 0.71 \"Gain\" = {0:0.00} }} }}",
+            airGain));
+
+        sb.AppendLine("        ]");
+        sb.AppendLine("        links = [");
+        sb.AppendLine("          { output = \"eq_preamp:Out\" input = \"eq_sub:In\" }");
+        string prev = "eq_sub";
+        for (int i = 0; i < bands.Count; i++)
+        {
+            string curr = $"eq_band_{i + 1}";
+            sb.AppendLine($"          {{ output = \"{prev}:Out\" input = \"{curr}:In\" }}");
+            prev = curr;
+        }
+        sb.AppendLine($"          {{ output = \"{prev}:Out\" input = \"eq_air:In\" }}");
+        sb.AppendLine("        ]");
+        sb.AppendLine("      }");
+        sb.AppendLine("      audio.channels = 2");
+        sb.AppendLine("      audio.position = [ FL FR ]");
+        sb.AppendLine("      capture.props = { node.name = \"effect_input.nulkast_deck_eq\" media.class = Audio/Sink }");
+        sb.AppendLine("      playback.props = { node.name = \"effect_output.nulkast_deck_eq\" node.passive = true }");
+        sb.AppendLine("    }");
+        sb.AppendLine("  }");
+        sb.AppendLine("]");
 
         return sb.ToString();
     }
@@ -125,44 +209,56 @@ public class EqualizerApoService
             try
             {
                 Directory.CreateDirectory(_configDir);
-                string content = BuildApoConfigContent(isEnabled, preampDb, bassBoostDb, trebleTiltDb, globalQ, balance, bands);
-                File.WriteAllText(ActiveIncludeFilePath, content, Encoding.UTF8);
 
-                // Ensure main config.txt includes nulkast_deck_eq.txt
-                string mainConfigPath = Path.Combine(_configDir, "config.txt");
-                string includeLine = $"Include: {NulKastDeckIncludeFile}";
-                if (File.Exists(mainConfigPath))
+                if (OperatingSystem.IsWindows())
                 {
-                    string existing = File.ReadAllText(mainConfigPath);
-                    if (!existing.Contains(NulKastDeckIncludeFile, StringComparison.OrdinalIgnoreCase))
+                    string content = BuildApoConfigContent(isEnabled, preampDb, bassBoostDb, trebleTiltDb, globalQ, balance, bands);
+                    File.WriteAllText(ActiveIncludeFilePath, content, Encoding.UTF8);
+
+                    string mainConfigPath = Path.Combine(_configDir, "config.txt");
+                    string includeLine = $"Include: {NulKastDeckIncludeFile}";
+                    if (File.Exists(mainConfigPath))
                     {
-                        File.AppendAllText(mainConfigPath, Environment.NewLine + includeLine + Environment.NewLine);
+                        string existing = File.ReadAllText(mainConfigPath);
+                        if (!existing.Contains(NulKastDeckIncludeFile, StringComparison.OrdinalIgnoreCase))
+                        {
+                            File.AppendAllText(mainConfigPath, Environment.NewLine + includeLine + Environment.NewLine);
+                        }
                     }
+                    else
+                    {
+                        File.WriteAllText(mainConfigPath, includeLine + Environment.NewLine, Encoding.UTF8);
+                    }
+
+                    _lastWriteTime = DateTime.UtcNow;
+                    StatusMessage = IsApoInstalled
+                        ? $"Equalizer APO Live ({_configDir})"
+                        : $"Profile Saved ({ActiveIncludeFilePath})";
                 }
                 else
                 {
-                    File.WriteAllText(mainConfigPath, includeLine + Environment.NewLine, Encoding.UTF8);
+                    string pwContent = BuildPipeWireFilterChainContent(isEnabled, preampDb, bassBoostDb, trebleTiltDb, globalQ, bands);
+                    File.WriteAllText(ActiveIncludeFilePath, pwContent, Encoding.UTF8);
+                    _lastWriteTime = DateTime.UtcNow;
+                    StatusMessage = $"PipeWire EQ Config Synced ({ActiveIncludeFilePath})";
                 }
 
-                _lastWriteTime = DateTime.UtcNow;
-                StatusMessage = IsApoInstalled
-                    ? $"Equalizer APO Live ({_configDir})"
-                    : $"Profile Saved ({ActiveIncludeFilePath})";
                 return true;
             }
             catch (UnauthorizedAccessException)
             {
-                // Fallback to local export directory if Program Files is locked without Admin permissions
-                _configDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "EqualizerAPO_Export");
+                _configDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "EQ_Export");
                 Directory.CreateDirectory(_configDir);
-                string content = BuildApoConfigContent(isEnabled, preampDb, bassBoostDb, trebleTiltDb, globalQ, balance, bands);
+                string content = OperatingSystem.IsWindows()
+                    ? BuildApoConfigContent(isEnabled, preampDb, bassBoostDb, trebleTiltDb, globalQ, balance, bands)
+                    : BuildPipeWireFilterChainContent(isEnabled, preampDb, bassBoostDb, trebleTiltDb, globalQ, bands);
                 File.WriteAllText(ActiveIncludeFilePath, content, Encoding.UTF8);
-                StatusMessage = "Saved to App Folder (Run as Admin for Program Files write)";
+                StatusMessage = "Saved to App Folder (elevated permissions needed for system config)";
                 return false;
             }
             catch (Exception ex)
             {
-                StatusMessage = $"APO Write Warning: {ex.Message}";
+                StatusMessage = $"EQ Sync Warning: {ex.Message}";
                 return false;
             }
         }

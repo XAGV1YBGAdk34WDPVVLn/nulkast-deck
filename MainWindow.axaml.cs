@@ -1,13 +1,14 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Threading;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
 using NAudio.CoreAudioApi;
 using SkiaSharp;
-using SkiaSharp.Views.Desktop;
 using NulKastDeck.Audio;
 using NulKastDeck.Audio.Dsp;
 using NulKastDeck.Audio.EqEngines;
@@ -43,17 +44,32 @@ public partial class MainWindow : Window
         _dspRouter = new InternalDspRouter(_eqChain);
         _analysisEngine = new AudioAnalysisEngine(_eqChain);
 
+        // On Linux, also tap internal synth/router PCM straight into the visualizer
+        // so visuals run at 60 FPS even on systems without a PulseAudio monitor device.
+        if (OperatingSystem.IsLinux())
+        {
+            _dspRouter.OnAudioTap = (samples, count, sr) =>
+                _analysisEngine.FeedInterleavedStereo(samples, count, sr);
+        }
+
         _isUpdatingUi = true;
         InitializeComponent();
         _isInitialized = true;
         _isUpdatingUi = false;
+
+        SkiaCanvas.RenderSurface += (canvas, w, h) =>
+            _renderer.Render(canvas, w, h, _snapshot, _eqChain, _bands);
 
         InitializeEqBands();
         InitializePresetsAndThemes();
         PopulateAudioDevices();
         RefreshAppSessions();
 
-        _analysisEngine.StartLoopback();
+        if (OperatingSystem.IsWindows())
+            _analysisEngine.StartLoopback();
+        else
+            _analysisEngine.StartLinuxLoopback(_mixerService.ActiveLinuxSinkId);
+
         SyncEqEngines(forceApoWrite: true);
 
         _renderTimer = new DispatcherTimer(DispatcherPriority.Render)
@@ -65,7 +81,7 @@ public partial class MainWindow : Window
 
         _sessionPollTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(120)
+            Interval = TimeSpan.FromMilliseconds(150)
         };
         _sessionPollTimer.Tick += OnSessionPollTick;
         _sessionPollTimer.Start();
@@ -117,15 +133,12 @@ public partial class MainWindow : Window
         _isUpdatingUi = true;
 
         CmbVisualMode.ItemsSource = VisualizerPalettes.ModeItems;
-        CmbVisualMode.DisplayMemberPath = nameof(VisualizerModeItem.DisplayName);
         CmbVisualMode.SelectedIndex = 0;
 
         CmbRtaStyle.ItemsSource = VisualizerPalettes.RtaStyleItems;
-        CmbRtaStyle.DisplayMemberPath = nameof(RtaStyleItem.DisplayName);
         CmbRtaStyle.SelectedIndex = 0;
 
         CmbPresets.ItemsSource = EqPreset.BuiltInPresets;
-        CmbPresets.DisplayMemberPath = nameof(EqPreset.Name);
         CmbPresets.SelectedIndex = 1; // Default to "Bass Boost + Punch"
 
         CmbTheme.ItemsSource = VisualizerPalettes.ThemeItems;
@@ -183,7 +196,8 @@ public partial class MainWindow : Window
         }
         else
         {
-            TxtNowPlaying.Text = $"Capturing WASAPI Loopback: {_mixerService.ActiveDeviceName}";
+            string backend = OperatingSystem.IsWindows() ? "WASAPI Loopback" : "PipeWire/PulseAudio Monitor";
+            TxtNowPlaying.Text = $"Capturing {backend}: {_mixerService.ActiveDeviceName}";
         }
     }
 
@@ -224,10 +238,11 @@ public partial class MainWindow : Window
     {
         if (TxtStatusLeft == null) return;
 
+        string sysEqName = OperatingSystem.IsWindows() ? "Equalizer APO" : "PipeWire EQ";
         string modeName = _engineMode switch
         {
-            EqEngineMode.Both => "Dual Engine (Equalizer APO + C# BiQuad DSP)",
-            EqEngineMode.EqualizerApo => "Equalizer APO 0ms Mode",
+            EqEngineMode.Both => $"Dual Engine ({sysEqName} + C# BiQuad DSP)",
+            EqEngineMode.EqualizerApo => $"{sysEqName} Mode",
             _ => "Internal C# BiQuad DSP Mode"
         };
 
@@ -247,13 +262,9 @@ public partial class MainWindow : Window
         _analysisEngine.ComputeFrame(_snapshot, smoothing, gravity, gain, tilt, beatSens);
 
         if (_popoutWindow != null)
-        {
             _popoutWindow.InvalidateVisualizer();
-        }
         else
-        {
             SkiaCanvas.InvalidateVisual();
-        }
     }
 
     private void OnSessionPollTick(object? sender, EventArgs e)
@@ -264,32 +275,21 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SkiaCanvas_PaintSurface(object? sender, SKPaintSurfaceEventArgs e)
-    {
-        _renderer.Render(
-            e.Surface.Canvas,
-            e.Info.Width,
-            e.Info.Height,
-            _snapshot,
-            _eqChain,
-            _bands);
-    }
-
     // ======================= INTERACTIVE CANVAS 2D DRAGGING, WHEEL Q, & SOLO =======================
 
     private SKRect GetCanvasPlotRect()
     {
-        var dpi = VisualTreeHelper.GetDpi(SkiaCanvas);
-        float w = (float)(SkiaCanvas.ActualWidth * dpi.DpiScaleX);
-        float h = (float)(SkiaCanvas.ActualHeight * dpi.DpiScaleY);
+        double scale = SkiaCanvas.CurrentScale;
+        float w = (float)(SkiaCanvas.Bounds.Width * scale);
+        float h = (float)(SkiaCanvas.Bounds.Height * scale);
         return new SKRect(48f, 32f, w - 24f, h - 34f);
     }
 
-    private Point ToSkiaPoint(MouseEventArgs e)
+    private Point ToSkiaPoint(PointerEventArgs e)
     {
         Point pt = e.GetPosition(SkiaCanvas);
-        var dpi = VisualTreeHelper.GetDpi(SkiaCanvas);
-        return new Point(pt.X * dpi.DpiScaleX, pt.Y * dpi.DpiScaleY);
+        double scale = SkiaCanvas.CurrentScale;
+        return new Point(pt.X * scale, pt.Y * scale);
     }
 
     private int FindNearestBandNode(Point skPt, SKRect rect, out double distance)
@@ -317,34 +317,33 @@ public partial class MainWindow : Window
         return best;
     }
 
-    private void SkiaCanvas_MouseDown(object sender, MouseButtonEventArgs e)
+    private void SkiaCanvas_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         SKRect rect = GetCanvasPlotRect();
         Point pt = ToSkiaPoint(e);
-        int idx = _renderer.ShowEqCurveOverlay
-            ? FindNearestBandNode(pt, rect, out double _)
-            : -1;
-        double nodeDist = idx >= 0 ? FindNearestNodeDistance(pt, rect) : double.MaxValue;
+        var props = e.GetCurrentPoint(SkiaCanvas).Properties;
 
-        if (idx >= 0 && nodeDist <= 28.0)
+        if (_renderer.ShowEqCurveOverlay)
         {
-            if (e.RightButton == MouseButtonState.Pressed)
+            int idx = FindNearestBandNode(pt, rect, out double nodeDist);
+            if (idx >= 0 && nodeDist <= 28.0)
             {
-                // Right-click resets Gain, Frequency, and Q to default
-                _bands[idx].ResetToDefault();
-                SyncEqEngines(forceApoWrite: true);
+                if (props.IsRightButtonPressed)
+                {
+                    _bands[idx].ResetToDefault();
+                    SyncEqEngines(forceApoWrite: true);
+                    return;
+                }
+
+                _draggingBandIndex = idx;
+                _renderer.HoveredBandIndex = idx;
+                e.Pointer.Capture(SkiaCanvas);
+                UpdateDraggedBand2D(pt, rect, e.KeyModifiers);
                 return;
             }
-
-            _draggingBandIndex = idx;
-            _renderer.HoveredBandIndex = idx;
-            SkiaCanvas.CaptureMouse();
-            UpdateDraggedBand2D(pt, rect);
-            return;
         }
 
-        // Double-clicking empty canvas space breaks out into Fullscreen immediately!
-        if (e.LeftButton == MouseButtonState.Pressed)
+        if (props.IsLeftButtonPressed)
         {
             if ((DateTime.UtcNow - _lastCanvasClickTime).TotalMilliseconds < 320)
             {
@@ -358,21 +357,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private double FindNearestNodeDistance(Point skPt, SKRect rect)
-    {
-        FindNearestBandNode(skPt, rect, out double dist);
-        return dist;
-    }
-
-    private void SkiaCanvas_MouseMove(object sender, MouseEventArgs e)
+    private void SkiaCanvas_PointerMoved(object? sender, PointerEventArgs e)
     {
         SKRect rect = GetCanvasPlotRect();
         Point pt = ToSkiaPoint(e);
         _renderer.CursorSkiaPoint = new SKPoint((float)pt.X, (float)pt.Y);
 
-        if (_draggingBandIndex >= 0 && e.LeftButton == MouseButtonState.Pressed)
+        var props = e.GetCurrentPoint(SkiaCanvas).Properties;
+        if (_draggingBandIndex >= 0 && props.IsLeftButtonPressed)
         {
-            UpdateDraggedBand2D(pt, rect);
+            UpdateDraggedBand2D(pt, rect, e.KeyModifiers);
         }
         else
         {
@@ -381,18 +375,18 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SkiaCanvas_MouseUp(object sender, MouseButtonEventArgs e)
+    private void SkiaCanvas_PointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         if (_draggingBandIndex >= 0)
         {
             _draggingBandIndex = -1;
             _eqChain.SetSoloBand(-1);
-            SkiaCanvas.ReleaseMouseCapture();
+            e.Pointer.Capture(null);
             SyncEqEngines(forceApoWrite: true);
         }
     }
 
-    private void SkiaCanvas_MouseWheel(object sender, MouseWheelEventArgs e)
+    private void SkiaCanvas_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
         if (!_renderer.ShowEqCurveOverlay) return;
 
@@ -404,7 +398,7 @@ public partial class MainWindow : Window
 
         if (idx >= 0)
         {
-            double step = e.Delta > 0 ? 0.18 : -0.18;
+            double step = e.Delta.Y > 0 ? 0.18 : -0.18;
             _bands[idx].QFactor = Math.Clamp(_bands[idx].QFactor + step, 0.30, 8.00);
             _renderer.HoveredBandIndex = idx;
             SyncEqEngines(forceApoWrite: true);
@@ -412,14 +406,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SkiaCanvas_MouseLeave(object sender, MouseEventArgs e)
+    private void SkiaCanvas_PointerExited(object? sender, PointerEventArgs e)
     {
         _renderer.CursorSkiaPoint = null;
         if (_draggingBandIndex < 0)
             _renderer.HoveredBandIndex = -1;
     }
 
-    private void UpdateDraggedBand2D(Point skPt, SKRect rect)
+    private void UpdateDraggedBand2D(Point skPt, SKRect rect, KeyModifiers modifiers)
     {
         if (_draggingBandIndex < 0 || _draggingBandIndex >= _bands.Count)
             return;
@@ -431,14 +425,12 @@ public partial class MainWindow : Window
         double targetDb = Math.Clamp(normalizedY * dbRange - SldPreamp.Value, -15.0, 15.0);
         band.GainDb = targetDb;
 
-        // Horizontal 2D frequency sweep bounded gently between neighboring bands
         double minFreq = _draggingBandIndex == 0 ? 22.0 : _bands[_draggingBandIndex - 1].Frequency * 1.12;
         double maxFreq = _draggingBandIndex == _bands.Count - 1 ? 19000.0 : _bands[_draggingBandIndex + 1].Frequency * 0.88;
         double targetFreq = Math.Clamp(SkiaVisualizerRenderer.XToFreq((float)skPt.X, rect), minFreq, maxFreq);
         band.Frequency = targetFreq;
 
-        // Shift + Drag = Solo / Audition Band Mode
-        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        if (modifiers.HasFlag(KeyModifiers.Shift))
         {
             _eqChain.SetSoloBand(_draggingBandIndex, band.Frequency, band.QFactor * SldGlobalQ.Value);
         }
@@ -467,36 +459,32 @@ public partial class MainWindow : Window
         SyncEqEngines(forceApoWrite: true);
     }
 
-    private void CmbPresets_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void CmbPresets_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_isUpdatingUi) return;
         if (CmbPresets.SelectedItem is EqPreset preset)
-        {
             ApplyPreset(preset);
-        }
     }
 
-    private void BtnResetEq_Click(object sender, RoutedEventArgs e)
+    private void BtnResetEq_Click(object? sender, RoutedEventArgs e)
     {
         _isUpdatingUi = true;
         CmbPresets.SelectedIndex = 0;
         SldGlobalQ.Value = 1.0;
         SldBalance.Value = 0.0;
         foreach (var b in _bands)
-        {
             b.ResetToDefault();
-        }
         _isUpdatingUi = false;
         ApplyPreset(EqPreset.BuiltInPresets[0]);
     }
 
-    private void ChkEqEnabled_Changed(object sender, RoutedEventArgs e)
+    private void ChkEqEnabled_Changed(object? sender, RoutedEventArgs e)
     {
         if (_isUpdatingUi) return;
         SyncEqEngines(forceApoWrite: true);
     }
 
-    private void CmbEqEngineMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void CmbEqEngineMode_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_isUpdatingUi || CmbEqEngineMode == null) return;
         _engineMode = CmbEqEngineMode.SelectedIndex switch
@@ -508,7 +496,7 @@ public partial class MainWindow : Window
         SyncEqEngines(forceApoWrite: true);
     }
 
-    private void ToneControls_ValueChanged(object sender, RoutedEventArgs e)
+    private void ToneControls_ValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
     {
         if (!_isInitialized || _isUpdatingUi) return;
         UpdateToneLabels();
@@ -529,7 +517,7 @@ public partial class MainWindow : Window
             : bal < 0 ? $"L {-bal * 100:0}%" : $"R {bal * 100:0}%";
     }
 
-    private void CmbVisualMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void CmbVisualMode_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!_isInitialized) return;
         if (CmbVisualMode.SelectedItem is VisualizerModeItem item)
@@ -541,49 +529,45 @@ public partial class MainWindow : Window
         }
     }
 
-    private void BtnPrevMode_Click(object sender, RoutedEventArgs e)
+    private void BtnPrevMode_Click(object? sender, RoutedEventArgs e)
     {
         int count = VisualizerPalettes.ModeItems.Count;
         CmbVisualMode.SelectedIndex = (CmbVisualMode.SelectedIndex - 1 + count) % count;
     }
 
-    private void BtnNextMode_Click(object sender, RoutedEventArgs e)
+    private void BtnNextMode_Click(object? sender, RoutedEventArgs e)
     {
         int count = VisualizerPalettes.ModeItems.Count;
         CmbVisualMode.SelectedIndex = (CmbVisualMode.SelectedIndex + 1) % count;
     }
 
-    private void CmbRtaStyle_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void CmbRtaStyle_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!_isInitialized) return;
         if (CmbRtaStyle.SelectedItem is RtaStyleItem item)
-        {
             _renderer.RtaStyle = item.Style;
-        }
     }
 
-    private void CmbTheme_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void CmbTheme_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!_isInitialized) return;
         if (CmbTheme.SelectedItem is VisualizerThemeItem item)
-        {
             _renderer.Theme = item.Theme;
-        }
     }
 
-    private void BtnPrevTheme_Click(object sender, RoutedEventArgs e)
+    private void BtnPrevTheme_Click(object? sender, RoutedEventArgs e)
     {
         int count = VisualizerPalettes.ThemeItems.Count;
         CmbTheme.SelectedIndex = (CmbTheme.SelectedIndex - 1 + count) % count;
     }
 
-    private void BtnNextTheme_Click(object sender, RoutedEventArgs e)
+    private void BtnNextTheme_Click(object? sender, RoutedEventArgs e)
     {
         int count = VisualizerPalettes.ThemeItems.Count;
         CmbTheme.SelectedIndex = (CmbTheme.SelectedIndex + 1) % count;
     }
 
-    private void VisControls_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void VisControls_Changed(object? sender, RangeBaseValueChangedEventArgs e)
     {
         if (!_isInitialized || _isUpdatingUi) return;
         TxtVisGain.Text = $"{SldVisGain.Value:0.0}x";
@@ -595,7 +579,7 @@ public partial class MainWindow : Window
         _renderer.BeatFlashIntensity = (float)SldVisBeat.Value;
     }
 
-    private void CmbBandCount_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void CmbBandCount_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!_isInitialized || _renderer == null || CmbBandCount == null) return;
         _renderer.BandCount = CmbBandCount.SelectedIndex switch
@@ -607,7 +591,7 @@ public partial class MainWindow : Window
         };
     }
 
-    private void VisToggles_Changed(object sender, RoutedEventArgs e)
+    private void VisToggles_Changed(object? sender, RoutedEventArgs e)
     {
         if (!_isInitialized || _renderer == null) return;
         _renderer.ShowEqCurveOverlay = ChkShowEqCurve.IsChecked == true;
@@ -619,19 +603,26 @@ public partial class MainWindow : Window
 
     // ======================= MASTER VOLUME, TRANSPORT & ROUTING =======================
 
-    private void CmbOutputDevices_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void CmbOutputDevices_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_isUpdatingUi) return;
         if (CmbOutputDevices.SelectedItem is AudioDeviceItem dev)
         {
             _mixerService.RefreshDefaultDevice(dev.Id);
-            var mmDev = _mixerService.GetDeviceById(dev.Id, DataFlow.Render);
-            _analysisEngine.StartLoopback(mmDev);
+            if (OperatingSystem.IsWindows())
+            {
+                var mmDev = _mixerService.GetDeviceById(dev.Id, DataFlow.Render);
+                _analysisEngine.StartLoopback(mmDev);
+            }
+            else
+            {
+                _analysisEngine.StartLinuxLoopback(dev.Id);
+            }
             RefreshAppSessions();
         }
     }
 
-    private void SldMasterVolume_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void SldMasterVolume_ValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
     {
         if (_isUpdatingUi || TxtMasterVolume == null) return;
         float v = (float)SldMasterVolume.Value;
@@ -639,7 +630,7 @@ public partial class MainWindow : Window
         TxtMasterVolume.Text = $"{v:0}%";
     }
 
-    private void BtnMasterMute_Click(object sender, RoutedEventArgs e)
+    private void BtnMasterMute_Click(object? sender, RoutedEventArgs e)
     {
         bool newMute = !_mixerService.GetMasterMute();
         _mixerService.SetMasterMute(newMute);
@@ -654,20 +645,24 @@ public partial class MainWindow : Window
             : new SolidColorBrush(Color.FromRgb(30, 41, 59));
     }
 
-    private void BtnMediaPrev_Click(object sender, RoutedEventArgs e) => _mixerService.SendMediaPrevious();
-    private void BtnMediaPlayPause_Click(object sender, RoutedEventArgs e) => _mixerService.SendMediaPlayPause();
-    private void BtnMediaNext_Click(object sender, RoutedEventArgs e) => _mixerService.SendMediaNext();
-    private void BtnMediaStop_Click(object sender, RoutedEventArgs e) => _mixerService.SendMediaStop();
+    private void BtnMediaPrev_Click(object? sender, RoutedEventArgs e) => _mixerService.SendMediaPrevious();
+    private void BtnMediaPlayPause_Click(object? sender, RoutedEventArgs e) => _mixerService.SendMediaPlayPause();
+    private void BtnMediaNext_Click(object? sender, RoutedEventArgs e) => _mixerService.SendMediaNext();
+    private void BtnMediaStop_Click(object? sender, RoutedEventArgs e) => _mixerService.SendMediaStop();
 
-    private void BtnTestSynth_Click(object sender, RoutedEventArgs e)
+    private void BtnTestSynth_Click(object? sender, RoutedEventArgs e)
     {
         MMDevice? outDev = null;
+        string? linuxSinkId = null;
         if (CmbOutputDevices.SelectedItem is AudioDeviceItem item)
         {
-            outDev = _mixerService.GetDeviceById(item.Id, DataFlow.Render);
+            if (OperatingSystem.IsWindows())
+                outDev = _mixerService.GetDeviceById(item.Id, DataFlow.Render);
+            else
+                linuxSinkId = item.Id;
         }
 
-        _dspRouter.ToggleTestSynth(outDev);
+        _dspRouter.ToggleTestSynth(outDev, linuxSinkId);
         BtnTestSynth.Content = _dspRouter.IsTestSynthPlaying
             ? "■ Stop Built-in DSP Synth Groove"
             : "▶ Test Internal DSP Synth Groove";
@@ -679,7 +674,7 @@ public partial class MainWindow : Window
         UpdateFooterStatus();
     }
 
-    private void BtnRefreshSessions_Click(object sender, RoutedEventArgs e) => RefreshAppSessions();
+    private void BtnRefreshSessions_Click(object? sender, RoutedEventArgs e) => RefreshAppSessions();
 
     // ======================= POP-OUT & FULLSCREEN VISUALIZER =======================
 
@@ -689,9 +684,7 @@ public partial class MainWindow : Window
         {
             _popoutWindow.Activate();
             if (startFullscreen)
-            {
                 _popoutWindow.ToggleFullscreen();
-            }
             return;
         }
 
@@ -706,8 +699,8 @@ public partial class MainWindow : Window
         _popoutWindow.Closed += (_, _) =>
         {
             _popoutWindow = null;
-            SkiaCanvas.Visibility = Visibility.Visible;
-            UndockedBanner.Visibility = Visibility.Collapsed;
+            SkiaCanvas.IsVisible = true;
+            UndockedBanner.IsVisible = false;
             BtnPopoutVisualizer.Content = "↗ Pop Out";
             ChkShowEqCurve.IsChecked = _renderer.ShowEqCurveOverlay;
             CmbVisualMode.SelectedItem = VisualizerPalettes.ModeItems.FirstOrDefault(m => m.Mode == _renderer.Mode);
@@ -715,8 +708,8 @@ public partial class MainWindow : Window
             CmbTheme.SelectedItem = VisualizerPalettes.ThemeItems.FirstOrDefault(t => t.Theme == _renderer.Theme);
         };
 
-        SkiaCanvas.Visibility = Visibility.Collapsed;
-        UndockedBanner.Visibility = Visibility.Visible;
+        SkiaCanvas.IsVisible = false;
+        UndockedBanner.IsVisible = true;
         BtnPopoutVisualizer.Content = "↙ Dock Back";
         _popoutWindow.Show();
     }
@@ -730,29 +723,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private void BtnPopoutVisualizer_Click(object sender, RoutedEventArgs e)
+    private void BtnPopoutVisualizer_Click(object? sender, RoutedEventArgs e)
     {
-        if (_popoutWindow != null)
-        {
-            DockVisualizerBack();
-        }
-        else
-        {
-            OpenVisualizerPopout(startFullscreen: false);
-        }
+        if (_popoutWindow != null) DockVisualizerBack();
+        else OpenVisualizerPopout(startFullscreen: false);
     }
 
-    private void BtnFullscreenVisualizer_Click(object sender, RoutedEventArgs e)
-    {
-        OpenVisualizerPopout(startFullscreen: true);
-    }
+    private void BtnFullscreenVisualizer_Click(object? sender, RoutedEventArgs e) => OpenVisualizerPopout(startFullscreen: true);
+    private void BtnDockVisualizerBack_Click(object? sender, RoutedEventArgs e) => DockVisualizerBack();
 
-    private void BtnDockVisualizerBack_Click(object sender, RoutedEventArgs e)
-    {
-        DockVisualizerBack();
-    }
-
-    private void MainWindow_KeyDown(object sender, KeyEventArgs e)
+    private void MainWindow_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.F11)
         {
@@ -766,31 +746,43 @@ public partial class MainWindow : Window
         }
     }
 
-    private void BtnOpenApoFolder_Click(object sender, RoutedEventArgs e)
+    private void BtnOpenApoFolder_Click(object? sender, RoutedEventArgs e)
     {
         SyncEqEngines(forceApoWrite: true);
         try
         {
-            Process.Start(new ProcessStartInfo
+            if (OperatingSystem.IsWindows())
             {
-                FileName = _apoService.ConfigDirectory,
-                UseShellExecute = true
-            });
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = _apoService.ConfigDirectory,
+                    UseShellExecute = true
+                });
+            }
+            else
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "xdg-open",
+                    Arguments = $"\"{_apoService.ConfigDirectory}\"",
+                    UseShellExecute = false
+                });
+            }
         }
         catch { }
     }
 
-    private void BtnToggleDspRoute_Click(object sender, RoutedEventArgs e)
+    private void BtnToggleDspRoute_Click(object? sender, RoutedEventArgs e)
     {
         if (_dspRouter.IsRouting)
         {
             _dspRouter.StopRouting();
             BtnToggleDspRoute.Content = "Start Route";
         }
-        else
+        else if (CmbDspInput.SelectedItem is AudioDeviceItem inItem &&
+                 CmbDspOutput.SelectedItem is AudioDeviceItem outItem)
         {
-            if (CmbDspInput.SelectedItem is AudioDeviceItem inItem &&
-                CmbDspOutput.SelectedItem is AudioDeviceItem outItem)
+            if (OperatingSystem.IsWindows())
             {
                 var inDev = _mixerService.GetDeviceById(inItem.Id, inItem.IsLoopback ? DataFlow.Render : DataFlow.Capture);
                 var outDev = _mixerService.GetDeviceById(outItem.Id, DataFlow.Render);
@@ -798,10 +790,14 @@ public partial class MainWindow : Window
                 {
                     _dspRouter.StartRouting(inDev, inItem.IsLoopback, outDev);
                     if (_dspRouter.IsRouting)
-                    {
                         BtnToggleDspRoute.Content = "Stop Route";
-                    }
                 }
+            }
+            else
+            {
+                _dspRouter.StartLinuxRouting(inItem.Id, outItem.Id);
+                if (_dspRouter.IsRouting)
+                    BtnToggleDspRoute.Content = "Stop Route";
             }
         }
         UpdateFooterStatus();

@@ -1,6 +1,6 @@
 # NulKast-Deck — System Audio Controller, Parametric EQ & Real-Time Visualizer
 
-**NulKast-Deck** (part of the **NulKast** ecosystem) is a native Windows desktop audio control deck built with **.NET 8 (WPF)**, **NAudio (WASAPI)**, and **SkiaSharp**. It combines a 60 FPS real-time spectrum, cymatic, and 3D kinetic visualizer, a 10-band parametric/graphic equalizer with dual DSP engines, and a per-application Windows system volume mixer.
+**NulKast-Deck** (part of the **NulKast** ecosystem) is a **cross-platform Linux & Windows** desktop audio control deck built with **.NET 8**, **Avalonia UI 11**, **SkiaSharp**, and native OS audio backends (**WASAPI + Equalizer APO** on Windows; **PipeWire / PulseAudio** on Linux). It combines a 60 FPS real-time spectrum, cymatic, and 3D kinetic visualizer, a 10-band parametric/graphic equalizer with dual DSP engines, and a per-application system volume mixer.
 
 ---
 
@@ -39,24 +39,22 @@ Captures system loopback audio via Windows WASAPI with zero audio interruption a
 ## 🚀 Prerequisites & Setup
 
 ### System Requirements
-- **OS**: Windows 10 or Windows 11 (x64)
+- **OS**: **Linux (x64, X11/Wayland)** or **Windows 10 / 11 (x64)**
+- **Linux Audio Tools (recommended)**: `pipewire-pulse` / `pulseaudio-utils` (`pactl`, `parec`, `pacat`) and `playerctl` (for MPRIS media keys)
 - **.NET Runtime / SDK**: [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (if building from source)
 
 ### Setting Up System-Wide EQ (Choose One or Both)
 
-NulKast-Deck supports two real-time EQ processing backends selectable from the top bar (**Both**, **Equalizer APO**, or **Internal C# DSP**):
+NulKast-Deck supports two real-time EQ processing backends selectable from the top bar (**Both**, **System EQ (APO / PipeWire)**, or **Internal C# DSP**):
 
-#### Option A: Equalizer APO (Recommended for Zero-Latency System-Wide EQ)
-Windows does not allow user-mode apps to intercept global audio in-place without an Audio Processing Object (APO) driver.
-1. Download and install **[Equalizer APO](https://sourceforge.net/projects/equalizerapo/)**.
-2. During installation, enable Equalizer APO on your primary playback device in the **Configurator** and reboot if prompted.
-3. Launch **NulKast-Deck** (run as Administrator if `C:\Program Files\EqualizerAPO\config` requires elevated write permissions).
-4. NulKast-Deck automatically links `nulkast_deck_eq.txt` into Equalizer APO's `config.txt` and updates filter coefficients in real time as you move sliders or drag EQ nodes.
+#### Option A: System-Wide Zero-Latency EQ
+- **Windows (Equalizer APO):** Install **[Equalizer APO](https://sourceforge.net/projects/equalizerapo/)**, enable it on your playback device, and launch **NulKast-Deck** — it automatically syncs `nulkast_deck_eq.txt` into `config.txt` in real time.
+- **Linux (PipeWire Filter-Chain):** NulKast-Deck automatically writes a 12-stage BiQuad PipeWire `filter-chain` config to `~/.config/pipewire/pipewire.conf.d/99-nulkast-deck-eq.conf` as you adjust sliders or drag EQ nodes.
 
 #### Option B: Internal C# DSP Engine (Standalone / Virtual Cable / Built-in Synth)
-Works out of the box without Equalizer APO installed:
-- **Built-in Test Synth (`🎹 Test Synth`)**: Click the **Test Synth** button in the top bar to play a procedural 118 BPM synthwave groove directly through NulKast-Deck's internal C# 10-band BiQuad DSP chain so you can audition EQ changes immediately.
-- **Live Audio Device Routing**: Route any capture/loopback or virtual audio cable input (e.g., [VB-Audio Virtual Cable](https://vb-audio.com/Cable/)) through the C# DSP chain to any physical headphones/speakers using the **Input → Output** selector at the bottom of the EQ panel.
+Works out of the box on both Linux and Windows:
+- **Built-in Test Synth (`▶ Test Internal DSP Synth Groove`)**: Plays a procedural 118 BPM synthwave groove directly through NulKast-Deck's internal C# 10-band BiQuad DSP chain (via `WasapiOut` on Windows or `pacat` + direct visual tap on Linux) so you can audition EQ changes immediately.
+- **Live Audio Device Routing**: Route any capture/monitor or virtual audio cable input through the C# DSP chain to any output sink using the **DSP In → DSP Out** selector.
 
 ---
 
@@ -68,17 +66,20 @@ git clone https://github.com/XAGV1YBGAdk34WDPVVLn/nulkast-deck.git
 cd nulkast-deck
 ```
 
-### 2. One-Command Build, Publish & Windows Install
-- **From WSL2 (recommended in `~/code/nulkast/nulkast-deck`):**
+### 2. One-Command Build & Install
+- **On Linux (X11 / Wayland):**
   ```bash
-  ./install-windows.sh
+  ./install-linux.sh          # builds linux-x64, installs ~/.local/bin/nulkast-deck + .desktop launcher
+  ./install-linux.sh --launch # also launches immediately
   ```
-- **From Windows PowerShell:**
+- **On Windows (from WSL2):**
+  ```bash
+  ./install-windows.sh        # builds win-x64, installs %LOCALAPPDATA%\Programs\NulKast-Deck + Win+R -> nulkast-deck
+  ```
+- **On Windows (PowerShell):**
   ```powershell
   powershell -NoProfile -ExecutionPolicy Bypass -File .\release.ps1
   ```
-
-Both pipelines publish a self-contained `win-x64` build, install it to `%LOCALAPPDATA%\Programs\NulKast-Deck\NulKast-Deck.exe`, register **`Win + R` → `nulkast-deck`** and the **Start Menu (`NulKast-Deck`)** shortcut, and relaunch the app.
 
 ### 3. Run Directly in Development Mode
 ```powershell

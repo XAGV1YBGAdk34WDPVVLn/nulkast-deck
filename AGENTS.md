@@ -7,7 +7,11 @@ The user launches NulKast-Deck via **`Win + R` → `nulkast-deck`**, Start Menu 
 
 After any code change, always run the end-to-end release pipeline:
 
-- **From WSL2:**
+- **Linux (`linux-x64`):**
+  ```bash
+  ./install-linux.sh
+  ```
+- **Windows (from WSL2):**
   ```bash
   ./install-windows.sh
   ```

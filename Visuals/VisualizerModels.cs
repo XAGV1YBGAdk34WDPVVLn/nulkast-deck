@@ -1,4 +1,5 @@
-using System.Windows.Media;
+using Avalonia;
+using Avalonia.Media;
 using SkiaSharp;
 
 namespace NulKastDeck.Visuals;
@@ -50,8 +51,8 @@ public record RtaStyleItem(RtaDisplayStyle Style, string DisplayName);
 public record VisualizerThemeItem(
     VisualizerTheme Theme,
     string DisplayName,
-    Brush SwatchBrush,
-    Brush EqAccentBrush);
+    IBrush SwatchBrush,
+    IBrush EqAccentBrush);
 
 public record ThemePalette(
     string Name,
@@ -115,8 +116,8 @@ public static class VisualizerPalettes
             var stops = pal.SpectrumStops;
             var grad = new LinearGradientBrush
             {
-                StartPoint = new System.Windows.Point(0, 0.5),
-                EndPoint = new System.Windows.Point(1, 0.5)
+                StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative)
             };
 
             for (int i = 0; i < stops.Length; i++)
@@ -125,11 +126,9 @@ public static class VisualizerPalettes
                 double offset = stops.Length == 1 ? 0.0 : (double)i / (stops.Length - 1);
                 grad.GradientStops.Add(new GradientStop(Color.FromRgb(c.Red, c.Green, c.Blue), offset));
             }
-            grad.Freeze();
 
             var eqC = pal.EqCurveColor;
             var eqBrush = new SolidColorBrush(Color.FromRgb(eqC.Red, eqC.Green, eqC.Blue));
-            eqBrush.Freeze();
 
             list.Add(new VisualizerThemeItem(theme, pal.Name, grad, eqBrush));
         }

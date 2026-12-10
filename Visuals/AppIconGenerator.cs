@@ -1,6 +1,5 @@
 using System.IO;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
+using Avalonia.Controls;
 using SkiaSharp;
 
 namespace NulKastDeck.Visuals;
@@ -199,16 +198,10 @@ public static class AppIconGenerator
         }
     }
 
-    public static ImageSource CreateWindowIconSource()
+    public static WindowIcon CreateWindowIcon()
     {
         byte[] png = RenderPngFrame(256);
         using var ms = new MemoryStream(png);
-        var bitmap = new BitmapImage();
-        bitmap.BeginInit();
-        bitmap.CacheOption = BitmapCacheOption.OnLoad;
-        bitmap.StreamSource = ms;
-        bitmap.EndInit();
-        bitmap.Freeze();
-        return bitmap;
+        return new WindowIcon(ms);
     }
 }
