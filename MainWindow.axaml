@@ -12,13 +12,7 @@
         Foreground="{StaticResource TextPrimary}"
         KeyDown="MainWindow_KeyDown">
 
-    <Grid Margin="10">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="1.15*"/>
-            <RowDefinition Height="1.10*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <Grid Margin="10" RowDefinitions="Auto,1.15*,1.10*,Auto">
 
         <!-- ======================= ROW 0: TOP TRANSPORT & MASTER BAR ======================= -->
         <Border Grid.Row="0"
@@ -26,73 +20,69 @@
                 BorderBrush="{StaticResource BorderSubtle}"
                 BorderThickness="1"
                 CornerRadius="8"
-                Padding="12,8"
+                Padding="10,7"
                 Margin="0,0,0,8">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto">
 
-                <!-- Brand & Engine Badge -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Background="#06B6D4" CornerRadius="4" Padding="7,3" Margin="0,0,10,0">
-                        <TextBlock Text="NULKAST-DECK" Foreground="#041019" FontWeight="ExtraBold" FontSize="12.5"/>
+                <!-- Brand & Now Playing (flexes & trims cleanly without colliding) -->
+                <Grid Grid.Column="0" ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+                    <Border Grid.Column="0" Background="#06B6D4" CornerRadius="4" Padding="7,3" VerticalAlignment="Center">
+                        <TextBlock Text="NULKAST-DECK" Foreground="#041019" FontWeight="ExtraBold" FontSize="11.5"/>
                     </Border>
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="SYSTEM-WIDE AUDIO CONTROLLER &amp; SKIA VISUALIZER"
-                                   FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
+                        <TextBlock Text="SYSTEM AUDIO CONTROLLER &amp; SKIA VISUALIZER"
+                                   FontSize="9.5" FontWeight="Bold" Foreground="#94A3B8"
+                                   TextTrimming="CharacterEllipsis"/>
                         <TextBlock x:Name="TxtNowPlaying"
                                    Text="Monitoring System Audio Loopback (60 FPS)"
-                                   FontSize="11.5" FontWeight="SemiBold" Foreground="#38BDF8"/>
+                                   FontSize="11" FontWeight="SemiBold" Foreground="#38BDF8"
+                                   TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
-                </StackPanel>
+                </Grid>
 
                 <!-- Global Media Transport Controls + Built-in DSP Test Synth -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Button Content="|&lt;&lt; Prev" Click="BtnMediaPrev_Click" Margin="2,0" Padding="9,5"/>
-                    <Button Content="Play / Pause" Click="BtnMediaPlayPause_Click" Margin="2,0" Padding="12,5" Background="#1D3557" BorderBrush="#38BDF8"/>
-                    <Button Content="Next &gt;&gt;|" Click="BtnMediaNext_Click" Margin="2,0" Padding="9,5"/>
-                    <Button Content="Stop" Click="BtnMediaStop_Click" Margin="2,0,14,0" Padding="9,5"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="8,0">
+                    <Button Content="⏮" Click="BtnMediaPrev_Click" Padding="8,4" ToolTip.Tip="Previous Track"/>
+                    <Button Content="⏯ Play/Pause" Click="BtnMediaPlayPause_Click" Padding="10,4" Background="#1D3557" BorderBrush="#38BDF8"/>
+                    <Button Content="⏭" Click="BtnMediaNext_Click" Padding="8,4" ToolTip.Tip="Next Track"/>
+                    <Button Content="⏹" Click="BtnMediaStop_Click" Padding="8,4" Margin="0,0,4,0" ToolTip.Tip="Stop"/>
 
                     <Button x:Name="BtnTestSynth"
-                            Content="▶ Test Internal DSP Synth Groove"
+                            Content="▶ Test Synth"
                             Click="BtnTestSynth_Click"
                             Background="#1E1B4B"
                             BorderBrush="#8B5CF6"
                             Foreground="#E0E7FF"
-                            Padding="12,5"
-                            ToolTip.Tip="Plays a built-in synthwave groove directly through the C# 10-band BiQuad Equalizer so you can hear &amp; test EQ filters immediately"/>
+                            Padding="10,4"
+                            ToolTip.Tip="Plays a built-in 118 BPM synthwave groove directly through the C# 10-band BiQuad Equalizer"/>
                 </StackPanel>
 
                 <!-- Output Device Selector -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0">
-                    <TextBlock Text="Output:" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11.5"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="6,0">
+                    <TextBlock Text="Output:" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="11"/>
                     <ComboBox x:Name="CmbOutputDevices"
-                              Width="220"
+                              Width="175"
                               SelectionChanged="CmbOutputDevices_SelectionChanged"
                               VerticalAlignment="Center"/>
                 </StackPanel>
 
                 <!-- Master Volume & Mute -->
-                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <Button x:Name="BtnMasterMute"
                             Content="VOL"
                             Click="BtnMasterMute_Click"
-                            Width="52"
-                            Margin="0,0,6,0"/>
+                            Width="50"/>
                     <Slider x:Name="SldMasterVolume"
                             Minimum="0" Maximum="100" Value="80"
-                            Width="115"
+                            Width="95"
                             VerticalAlignment="Center"
                             ValueChanged="SldMasterVolume_ValueChanged"/>
                     <TextBlock x:Name="TxtMasterVolume"
                                Text="80%"
-                               Width="38"
+                               Width="34"
                                TextAlignment="Right"
                                VerticalAlignment="Center"
+                               FontSize="11"
                                FontWeight="Bold"
                                Foreground="#F8FAFC"/>
                 </StackPanel>
@@ -107,86 +97,89 @@
                 CornerRadius="8"
                 Margin="0,0,0,8"
                 ClipToBounds="True">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
+            <Grid RowDefinitions="Auto,*">
 
-                <!-- Visualizer Mode & Theme Bar -->
+                <!-- Clean 2-Tier Visualizer Toolbar (zero overlap even at 1060px width!) -->
                 <Border Grid.Row="0" Background="#121B2E" Padding="10,6" BorderBrush="#1E293B" BorderThickness="0,0,0,1">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
+                    <Grid RowDefinitions="Auto,Auto">
+                        <!-- Row A: Mode, RTA Style, Theme, Pop Out & Fullscreen -->
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                            <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="3" Margin="0,0,10,0" VerticalAlignment="Center">
+                                    <TextBlock Text="MODE:" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                                    <Button Content="◀" Click="BtnPrevMode_Click" Padding="6,3" ToolTip.Tip="Previous Visual Mode"/>
+                                    <ComboBox x:Name="CmbVisualMode"
+                                              Width="230"
+                                              SelectionChanged="CmbVisualMode_SelectionChanged"
+                                              VerticalAlignment="Center">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <Button Content="▶" Click="BtnNextMode_Click" Padding="6,3" ToolTip.Tip="Next Visual Mode"/>
+                                </StackPanel>
 
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="VISUAL MODE:" FontSize="11" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <Button Content="◀" Click="BtnPrevMode_Click" Padding="7,3" Margin="0,0,3,0" ToolTip.Tip="Previous Visual Mode"/>
-                            <ComboBox x:Name="CmbVisualMode"
-                                      Width="260"
-                                      SelectionChanged="CmbVisualMode_SelectionChanged"
-                                      VerticalAlignment="Center"
-                                      Margin="0,0,3,0">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding DisplayName}"/>
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                            <Button Content="▶" Click="BtnNextMode_Click" Padding="7,3" Margin="0,0,12,0" ToolTip.Tip="Next Visual Mode"/>
+                                <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,10,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="LblRtaStyle" Text="RTA:" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="CmbRtaStyle"
+                                              Width="180"
+                                              SelectionChanged="CmbRtaStyle_SelectionChanged"
+                                              VerticalAlignment="Center">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                </StackPanel>
 
-                            <TextBlock x:Name="LblRtaStyle" Text="RTA STYLE:" FontSize="11" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <ComboBox x:Name="CmbRtaStyle"
-                                      Width="215"
-                                      SelectionChanged="CmbRtaStyle_SelectionChanged"
-                                      VerticalAlignment="Center">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding DisplayName}"/>
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                        </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                                    <TextBlock Text="THEME:" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                                    <Button Content="◀" Click="BtnPrevTheme_Click" Padding="6,3" ToolTip.Tip="Previous Color Theme"/>
+                                    <ComboBox x:Name="CmbTheme" Width="175" SelectionChanged="CmbTheme_SelectionChanged" VerticalAlignment="Center">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Border Width="24" Height="10" CornerRadius="3" Background="{Binding SwatchBrush}" BorderBrush="#334155" BorderThickness="1" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                    <Ellipse Width="7" Height="7" Fill="{Binding EqAccentBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <Button Content="▶" Click="BtnNextTheme_Click" Padding="6,3" ToolTip.Tip="Next Color Theme"/>
+                                </StackPanel>
+                            </WrapPanel>
 
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="Drag: 2D Freq/dB | Wheel: Q | Shift: Solo | R-Click: Reset"
-                                       Foreground="#64748B" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <TextBlock Text="THEME:" FontSize="11" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                            <Button Content="◀" Click="BtnPrevTheme_Click" Padding="6,3" Margin="0,0,3,0" ToolTip.Tip="Previous Color Theme"/>
-                            <ComboBox x:Name="CmbTheme" Width="195" SelectionChanged="CmbTheme_SelectionChanged" Margin="0,0,3,0">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border Width="28" Height="11" CornerRadius="3" Background="{Binding SwatchBrush}" BorderBrush="#334155" BorderThickness="1" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                            <Ellipse Width="7" Height="7" Fill="{Binding EqAccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip.Tip="EQ Curve Accent Color"/>
-                                            <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                            <Button Content="▶" Click="BtnNextTheme_Click" Padding="6,3" Margin="0,0,10,0" ToolTip.Tip="Next Color Theme"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Button x:Name="BtnPopoutVisualizer"
+                                        Content="↗ Pop Out"
+                                        Click="BtnPopoutVisualizer_Click"
+                                        Background="#1E293B"
+                                        BorderBrush="#38BDF8"
+                                        Foreground="#38BDF8"
+                                        Padding="9,4"
+                                        ToolTip.Tip="Break out the visualizer into its own resizable floating window"/>
 
-                            <Button x:Name="BtnPopoutVisualizer"
-                                    Content="↗ Pop Out"
-                                    Click="BtnPopoutVisualizer_Click"
-                                    Background="#1E293B"
-                                    BorderBrush="#38BDF8"
-                                    Foreground="#38BDF8"
-                                    Margin="0,0,6,0"
-                                    Padding="9,4"
-                                    ToolTip.Tip="Break out the visualizer into its own resizable floating window"/>
+                                <Button x:Name="BtnFullscreenVisualizer"
+                                        Content="⛶ Fullscreen"
+                                        Click="BtnFullscreenVisualizer_Click"
+                                        Background="#1E1B4B"
+                                        BorderBrush="#8B5CF6"
+                                        Foreground="#E0E7FF"
+                                        Padding="9,4"
+                                        ToolTip.Tip="Launch the visualizer in full-screen mode (F11 / Esc)"/>
+                            </StackPanel>
+                        </Grid>
 
-                            <Button x:Name="BtnFullscreenVisualizer"
-                                    Content="⛶ Fullscreen (F11)"
-                                    Click="BtnFullscreenVisualizer_Click"
-                                    Background="#1E1B4B"
-                                    BorderBrush="#8B5CF6"
-                                    Foreground="#E0E7FF"
-                                    Padding="9,4"
-                                    ToolTip.Tip="Launch the visualizer in full-screen mode (Press Esc or F11 to return)"/>
-                        </StackPanel>
+                        <!-- Row B: Subtle Interactive Hint Bar -->
+                        <TextBlock Grid.Row="1"
+                                   Text="Drag EQ Node: 2D Freq/dB  •  Wheel: Q-Factor  •  Shift+Drag: Solo Band  •  Right-Click: Reset Band  •  Double-Click Canvas: Fullscreen (F11)"
+                                   Foreground="#64748B"
+                                   FontSize="10"
+                                   TextTrimming="CharacterEllipsis"/>
                     </Grid>
                 </Border>
 
@@ -205,34 +198,31 @@
                         Grid.Row="1"
                         IsVisible="False"
                         Background="#0A0F1D">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
                         <TextBlock Text="VISUALIZER UNDOCKED TO EXTERNAL WINDOW"
                                    FontSize="15"
                                    FontWeight="ExtraBold"
                                    Foreground="#38BDF8"
-                                   HorizontalAlignment="Center"
-                                   Margin="0,0,0,6"/>
+                                   HorizontalAlignment="Center"/>
                         <TextBlock Text="All Equalizer sliders, Presets, and Per-App Mixer controls below remain live in real time."
                                    FontSize="12"
                                    Foreground="#94A3B8"
-                                   HorizontalAlignment="Center"
-                                   Margin="0,0,0,14"/>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                   HorizontalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10" Margin="0,6,0,0">
                             <Button Content="↙ Dock Visualizer Back Here (Esc)"
                                     Click="BtnDockVisualizerBack_Click"
                                     Background="#065F46"
                                     BorderBrush="#10B981"
                                     Foreground="#ECFDF5"
-                                    Padding="16,8"
-                                    FontSize="12.5"
-                                    Margin="0,0,10,0"/>
+                                    Padding="14,7"
+                                    FontSize="12"/>
                             <Button Content="⛶ Toggle Fullscreen on Popout (F11)"
                                     Click="BtnFullscreenVisualizer_Click"
                                     Background="#1E1B4B"
                                     BorderBrush="#8B5CF6"
                                     Foreground="#E0E7FF"
-                                    Padding="14,8"
-                                    FontSize="12.5"/>
+                                    Padding="14,7"
+                                    FontSize="12"/>
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -240,112 +230,97 @@
         </Border>
 
         <!-- ======================= ROW 2: LOWER 3-COLUMN CONTROL RACK ======================= -->
-        <Grid Grid.Row="2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1.55*"/>
-                <ColumnDefinition Width="0.95*"/>
-                <ColumnDefinition Width="1.05*"/>
-            </Grid.ColumnDefinitions>
+        <Grid Grid.Row="2" ColumnDefinitions="1.55*,0.95*,1.05*">
 
             <!-- =================== COL 0: 10-BAND PARAMETRIC / GRAPHIC EQUALIZER =================== -->
             <Border Grid.Column="0"
+                    Margin="0,0,8,0"
                     Background="{StaticResource BgPanel}"
                     BorderBrush="{StaticResource BorderSubtle}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="12,10"
-                    Margin="0,0,8,0">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
+                    Padding="10,8">
+                <Grid RowDefinitions="Auto,Auto,*">
 
-                    <!-- EQ Header: Power, Engine Selector, Preset Selector, Reset -->
-                    <Grid Grid.Row="0" Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
+                    <!-- EQ Header: Wraps gracefully when narrow, never overlaps -->
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                        <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <CheckBox x:Name="ChkEqEnabled"
+                                      Content="EQ ON"
+                                      IsChecked="True"
+                                      FontWeight="Bold"
+                                      Foreground="#38BDF8"
+                                      IsCheckedChanged="ChkEqEnabled_Changed"
+                                      Margin="0,0,8,0"/>
 
-                        <CheckBox x:Name="ChkEqEnabled"
-                                  Grid.Column="0"
-                                  Content="EQ ENABLED"
-                                  IsChecked="True"
-                                  FontWeight="Bold"
-                                  Foreground="#38BDF8"
-                                  IsCheckedChanged="ChkEqEnabled_Changed"
-                                  Margin="0,0,12,0"/>
+                            <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="Engine:" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="10.5"/>
+                                <ComboBox x:Name="CmbEqEngineMode" Width="140" SelectedIndex="0" SelectionChanged="CmbEqEngineMode_SelectionChanged">
+                                    <ComboBoxItem Content="Both (Sys + DSP)"/>
+                                    <ComboBoxItem Content="System EQ Only"/>
+                                    <ComboBoxItem Content="Internal DSP Only"/>
+                                </ComboBox>
+                            </StackPanel>
 
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                            <TextBlock Text="Engine:" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11"/>
-                            <ComboBox x:Name="CmbEqEngineMode" Width="165" SelectedIndex="0" SelectionChanged="CmbEqEngineMode_SelectionChanged">
-                                <ComboBoxItem Content="Both (System + C# DSP)"/>
-                                <ComboBoxItem Content="System EQ (APO / PipeWire)"/>
-                                <ComboBoxItem Content="Internal C# DSP Only"/>
-                            </ComboBox>
-                        </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <TextBlock Text="Preset:" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="10.5"/>
+                                <ComboBox x:Name="CmbPresets" Width="155" SelectionChanged="CmbPresets_SelectionChanged">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </StackPanel>
+                        </WrapPanel>
 
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="Preset:" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11"/>
-                            <ComboBox x:Name="CmbPresets" Width="185" SelectionChanged="CmbPresets_SelectionChanged">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding Name}"/>
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                        </StackPanel>
-
-                        <Button Grid.Column="3"
+                        <Button Grid.Column="1"
                                 Content="Reset Flat"
                                 Click="BtnResetEq_Click"
-                                Padding="10,4"/>
+                                VerticalAlignment="Center"
+                                Padding="8,4"/>
                     </Grid>
 
-                    <!-- Preamp, Sub-Bass Shelf, Treble Tilt, Q-Factor & Balance Bar -->
-                    <Border Grid.Row="1" Background="{StaticResource BgCard}" CornerRadius="6" Padding="8,6" Margin="0,0,0,8">
+                    <!-- Preamp, Sub-Bass, Treble Air, Q-Width & Balance Bar -->
+                    <Border Grid.Row="1" Background="{StaticResource BgCard}" CornerRadius="6" Padding="6,5" Margin="0,6">
                         <UniformGrid Columns="5">
-                            <StackPanel Margin="4,0">
-                                <DockPanel>
-                                    <TextBlock Text="Preamp" FontSize="10.5" Foreground="#94A3B8"/>
-                                    <TextBlock x:Name="TxtPreampVal" Text="0.0 dB" FontSize="10.5" FontWeight="Bold" Foreground="#F59E0B" HorizontalAlignment="Right"/>
-                                </DockPanel>
+                            <StackPanel Margin="3,0">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0" Text="Preamp" FontSize="10" Foreground="#94A3B8" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="1" x:Name="TxtPreampVal" Text="0.0 dB" FontSize="10" FontWeight="Bold" Foreground="#F59E0B" Margin="2,0,0,0"/>
+                                </Grid>
                                 <Slider x:Name="SldPreamp" Minimum="-15" Maximum="15" Value="0" ValueChanged="ToneControls_ValueChanged"/>
                             </StackPanel>
 
-                            <StackPanel Margin="4,0">
-                                <DockPanel>
-                                    <TextBlock Text="Sub-Bass (75Hz)" FontSize="10.5" Foreground="#94A3B8"/>
-                                    <TextBlock x:Name="TxtBassBoostVal" Text="0.0 dB" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Right"/>
-                                </DockPanel>
+                            <StackPanel Margin="3,0">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0" Text="Sub 75Hz" FontSize="10" Foreground="#94A3B8" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="1" x:Name="TxtBassBoostVal" Text="0.0 dB" FontSize="10" FontWeight="Bold" Foreground="#38BDF8" Margin="2,0,0,0"/>
+                                </Grid>
                                 <Slider x:Name="SldBassBoost" Minimum="-12" Maximum="12" Value="0" ValueChanged="ToneControls_ValueChanged"/>
                             </StackPanel>
 
-                            <StackPanel Margin="4,0">
-                                <DockPanel>
-                                    <TextBlock Text="Treble Air (6.5k)" FontSize="10.5" Foreground="#94A3B8"/>
-                                    <TextBlock x:Name="TxtTrebleTiltVal" Text="0.0 dB" FontSize="10.5" FontWeight="Bold" Foreground="#A855F7" HorizontalAlignment="Right"/>
-                                </DockPanel>
+                            <StackPanel Margin="3,0">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0" Text="Air 6.5k" FontSize="10" Foreground="#94A3B8" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="1" x:Name="TxtTrebleTiltVal" Text="0.0 dB" FontSize="10" FontWeight="Bold" Foreground="#A855F7" Margin="2,0,0,0"/>
+                                </Grid>
                                 <Slider x:Name="SldTrebleTilt" Minimum="-12" Maximum="12" Value="0" ValueChanged="ToneControls_ValueChanged"/>
                             </StackPanel>
 
-                            <StackPanel Margin="4,0">
-                                <DockPanel>
-                                    <TextBlock Text="Bandwidth (Q)" FontSize="10.5" Foreground="#94A3B8"/>
-                                    <TextBlock x:Name="TxtGlobalQVal" Text="1.00x" FontSize="10.5" FontWeight="Bold" Foreground="#10B981" HorizontalAlignment="Right"/>
-                                </DockPanel>
+                            <StackPanel Margin="3,0">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0" Text="Q Width" FontSize="10" Foreground="#94A3B8" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="1" x:Name="TxtGlobalQVal" Text="1.00x" FontSize="10" FontWeight="Bold" Foreground="#10B981" Margin="2,0,0,0"/>
+                                </Grid>
                                 <Slider x:Name="SldGlobalQ" Minimum="0.4" Maximum="3.0" Value="1.0" ValueChanged="ToneControls_ValueChanged"/>
                             </StackPanel>
 
-                            <StackPanel Margin="4,0">
-                                <DockPanel>
-                                    <TextBlock Text="Balance L/R" FontSize="10.5" Foreground="#94A3B8"/>
-                                    <TextBlock x:Name="TxtBalanceVal" Text="Center" FontSize="10.5" FontWeight="Bold" Foreground="#E2E8F0" HorizontalAlignment="Right"/>
-                                </DockPanel>
+                            <StackPanel Margin="3,0">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0" Text="Balance" FontSize="10" Foreground="#94A3B8" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="1" x:Name="TxtBalanceVal" Text="Center" FontSize="10" FontWeight="Bold" Foreground="#E2E8F0" Margin="2,0,0,0"/>
+                                </Grid>
                                 <Slider x:Name="SldBalance" Minimum="-1.0" Maximum="1.0" Value="0" ValueChanged="ToneControls_ValueChanged"/>
                             </StackPanel>
                         </UniformGrid>
@@ -360,21 +335,15 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="#131C30" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="5" Margin="2,0" Padding="2,5">
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="*"/>
-                                            <RowDefinition Height="Auto"/>
-                                        </Grid.RowDefinitions>
-
+                                <Border Background="#131C30" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="5" Margin="2,0" Padding="2,4">
+                                    <Grid RowDefinitions="Auto,*,Auto">
                                         <TextBlock Grid.Row="0"
                                                    Text="{Binding GainFormatted}"
                                                    HorizontalAlignment="Center"
-                                                   FontSize="10.5"
+                                                   FontSize="10"
                                                    FontWeight="Bold"
                                                    Foreground="#FBBF24"
-                                                   Margin="0,0,0,4"/>
+                                                   Margin="0,0,0,2"/>
 
                                         <Slider Grid.Row="1"
                                                 Orientation="Vertical"
@@ -386,10 +355,10 @@
                                         <TextBlock Grid.Row="2"
                                                    Text="{Binding Label}"
                                                    HorizontalAlignment="Center"
-                                                   FontSize="10.5"
+                                                   FontSize="10"
                                                    FontWeight="SemiBold"
                                                    Foreground="#94A3B8"
-                                                   Margin="0,4,0,0"/>
+                                                   Margin="0,2,0,0"/>
                                     </Grid>
                                 </Border>
                             </DataTemplate>
@@ -400,76 +369,69 @@
 
             <!-- =================== COL 1: VISUALIZER PHYSICS & SHADER CONTROLS =================== -->
             <Border Grid.Column="1"
+                    Margin="0,0,8,0"
                     Background="{StaticResource BgPanel}"
                     BorderBrush="{StaticResource BorderSubtle}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="12,10"
-                    Margin="0,0,8,0">
+                    Padding="10,8">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel>
+                    <StackPanel Spacing="3">
                         <TextBlock Text="VISUALIZER PHYSICS &amp; CONTROLS"
-                                   FontSize="12" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,8"/>
+                                   FontSize="11.5" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,4"/>
 
-                        <!-- Gain / Sensitivity -->
-                        <DockPanel Margin="0,2">
-                            <TextBlock Text="Visual Gain / Sensitivity" FontSize="11" Foreground="#CBD5E1"/>
-                            <TextBlock x:Name="TxtVisGain" Text="1.2x" FontSize="11" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Right"/>
-                        </DockPanel>
-                        <Slider x:Name="SldVisGain" Minimum="0.2" Maximum="3.5" Value="1.2" ValueChanged="VisControls_Changed" Margin="0,0,0,6"/>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="Visual Gain / Sensitivity" FontSize="10.5" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtVisGain" Text="1.2x" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                        </Grid>
+                        <Slider x:Name="SldVisGain" Minimum="0.2" Maximum="3.5" Value="1.2" ValueChanged="VisControls_Changed"/>
 
-                        <!-- Smoothing -->
-                        <DockPanel Margin="0,2">
-                            <TextBlock Text="Smoothing (Snappy ↔ Liquid)" FontSize="11" Foreground="#CBD5E1"/>
-                            <TextBlock x:Name="TxtVisSmoothing" Text="65%" FontSize="11" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Right"/>
-                        </DockPanel>
-                        <Slider x:Name="SldVisSmoothing" Minimum="0.05" Maximum="0.95" Value="0.65" ValueChanged="VisControls_Changed" Margin="0,0,0,6"/>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="Smoothing (Snappy ↔ Liquid)" FontSize="10.5" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtVisSmoothing" Text="65%" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                        </Grid>
+                        <Slider x:Name="SldVisSmoothing" Minimum="0.05" Maximum="0.95" Value="0.65" ValueChanged="VisControls_Changed"/>
 
-                        <!-- Peak Cap Gravity -->
-                        <DockPanel Margin="0,2">
-                            <TextBlock Text="Peak Hold Gravity (Fall Speed)" FontSize="11" Foreground="#CBD5E1"/>
-                            <TextBlock x:Name="TxtVisGravity" Text="1.0x" FontSize="11" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Right"/>
-                        </DockPanel>
-                        <Slider x:Name="SldVisGravity" Minimum="0.1" Maximum="3.0" Value="1.0" ValueChanged="VisControls_Changed" Margin="0,0,0,6"/>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="Peak Hold Gravity" FontSize="10.5" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtVisGravity" Text="1.0x" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                        </Grid>
+                        <Slider x:Name="SldVisGravity" Minimum="0.1" Maximum="3.0" Value="1.0" ValueChanged="VisControls_Changed"/>
 
-                        <!-- Frequency Tilt (dB/Octave) -->
-                        <DockPanel Margin="0,2">
-                            <TextBlock Text="High-Freq Slope Tilt (dB/Oct)" FontSize="11" Foreground="#CBD5E1"/>
-                            <TextBlock x:Name="TxtVisTilt" Text="+3.0 dB" FontSize="11" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Right"/>
-                        </DockPanel>
-                        <Slider x:Name="SldVisTilt" Minimum="0.0" Maximum="6.5" Value="3.0" ValueChanged="VisControls_Changed" Margin="0,0,0,6"/>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="High-Freq Tilt (dB/Oct)" FontSize="10.5" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtVisTilt" Text="+3.0 dB" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                        </Grid>
+                        <Slider x:Name="SldVisTilt" Minimum="0.0" Maximum="6.5" Value="3.0" ValueChanged="VisControls_Changed"/>
 
-                        <!-- Glow & Beat Pulse -->
-                        <UniformGrid Columns="2" Margin="0,0,0,6">
-                            <StackPanel Margin="0,0,6,0">
-                                <TextBlock Text="Glow / Bloom" FontSize="11" Foreground="#CBD5E1"/>
+                        <UniformGrid Columns="2" Margin="0,2">
+                            <StackPanel Margin="0,0,5,0">
+                                <TextBlock Text="Glow / Bloom" FontSize="10.5" Foreground="#CBD5E1"/>
                                 <Slider x:Name="SldVisGlow" Minimum="0" Maximum="1" Value="0.65" ValueChanged="VisControls_Changed"/>
                             </StackPanel>
-                            <StackPanel Margin="6,0,0,0">
-                                <TextBlock Text="Beat Flash Pulse" FontSize="11" Foreground="#CBD5E1"/>
+                            <StackPanel Margin="5,0,0,0">
+                                <TextBlock Text="Beat Flash Pulse" FontSize="10.5" Foreground="#CBD5E1"/>
                                 <Slider x:Name="SldVisBeat" Minimum="0.1" Maximum="1.8" Value="0.9" ValueChanged="VisControls_Changed"/>
                             </StackPanel>
                         </UniformGrid>
 
-                        <!-- Band Count Selector -->
-                        <DockPanel Margin="0,2,0,6">
-                            <TextBlock Text="LED / Radial Band Count:" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center"/>
-                            <ComboBox x:Name="CmbBandCount" Width="120" HorizontalAlignment="Right" SelectedIndex="2" SelectionChanged="CmbBandCount_SelectionChanged">
-                                <ComboBoxItem Content="16 Bands (Retro)"/>
+                        <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                            <TextBlock Grid.Column="0" Text="Band Resolution:" FontSize="10.5" Foreground="#CBD5E1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <ComboBox Grid.Column="1" x:Name="CmbBandCount" Width="118" SelectedIndex="2" SelectionChanged="CmbBandCount_SelectionChanged">
+                                <ComboBoxItem Content="16 Bands"/>
                                 <ComboBoxItem Content="32 Bands"/>
                                 <ComboBoxItem Content="64 Bands (Pro)"/>
-                                <ComboBoxItem Content="128 Bands (Ultra)"/>
+                                <ComboBoxItem Content="128 Bands"/>
                             </ComboBox>
-                        </DockPanel>
+                        </Grid>
 
-                        <!-- Toggles -->
                         <UniformGrid Columns="2" Margin="0,2,0,0">
-                            <CheckBox x:Name="ChkShowEqCurve" Content="Overlay EQ Curve" IsChecked="True" IsCheckedChanged="VisToggles_Changed"/>
-                            <CheckBox x:Name="ChkApplyEqVisuals" Content="Post-EQ Spectrum" IsChecked="True" IsCheckedChanged="VisToggles_Changed"/>
-                            <CheckBox x:Name="ChkShowPreGhost" Content="Pre-EQ Ghost Line" IsChecked="True" IsCheckedChanged="VisToggles_Changed"/>
-                            <CheckBox x:Name="ChkShowPeaks" Content="Peak Hold Caps" IsChecked="True" IsCheckedChanged="VisToggles_Changed"/>
-                            <CheckBox x:Name="ChkShowMirror" Content="Water Reflection" IsChecked="True" IsCheckedChanged="VisToggles_Changed"/>
-                            <CheckBox x:Name="ChkSoftLimiter" Content="Soft-Knee Limiter" IsChecked="True" IsCheckedChanged="ChkEqEnabled_Changed"/>
+                            <CheckBox x:Name="ChkShowEqCurve" Content="EQ Curve" IsChecked="True" IsCheckedChanged="VisToggles_Changed"/>
+                            <CheckBox x:Name="ChkApplyEqVisuals" Content="Post-EQ" IsChecked="True" IsCheckedChanged="VisToggles_Changed"/>
+                            <CheckBox x:Name="ChkShowPreGhost" Content="Pre-EQ Ghost" IsChecked="True" IsCheckedChanged="VisToggles_Changed"/>
+                            <CheckBox x:Name="ChkShowPeaks" Content="Peak Caps" IsChecked="True" IsCheckedChanged="VisToggles_Changed"/>
+                            <CheckBox x:Name="ChkShowMirror" Content="Mirror / Reflect" IsChecked="True" IsCheckedChanged="VisToggles_Changed"/>
+                            <CheckBox x:Name="ChkSoftLimiter" Content="Soft Limiter" IsChecked="True" IsCheckedChanged="ChkEqEnabled_Changed"/>
                         </UniformGrid>
                     </StackPanel>
                 </ScrollViewer>
@@ -481,62 +443,46 @@
                     BorderBrush="{StaticResource BorderSubtle}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="12,10">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
+                    Padding="10,8">
+                <Grid RowDefinitions="Auto,*,Auto">
 
                     <!-- Per-App Mixer Header -->
-                    <DockPanel Grid.Row="0" Margin="0,0,0,6">
-                        <TextBlock Text="PER-APP AUDIO SESSION MIXER"
-                                   FontSize="12" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
-                        <Button Content="↻ Refresh Apps"
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Text="PER-APP AUDIO MIXER"
+                                   FontSize="11.5" FontWeight="Bold" Foreground="#38BDF8"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <Button Grid.Column="1" Content="↻ Refresh"
                                 Click="BtnRefreshSessions_Click"
-                                HorizontalAlignment="Right"
                                 Padding="8,3"
-                                FontSize="11"/>
-                    </DockPanel>
+                                FontSize="10.5"/>
+                    </Grid>
 
                     <!-- Active App Volume List -->
-                    <Border Grid.Row="1" Background="#0B101D" CornerRadius="6" Padding="6" Margin="0,0,0,8">
+                    <Border Grid.Row="1" Background="#0B101D" CornerRadius="6" Padding="6" Margin="0,6">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <ItemsControl x:Name="ItemsAppSessions">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border Background="#151F34" CornerRadius="5" Padding="7,5" Margin="0,0,0,5">
-                                            <Grid>
-                                                <Grid.RowDefinitions>
-                                                    <RowDefinition Height="Auto"/>
-                                                    <RowDefinition Height="Auto"/>
-                                                </Grid.RowDefinitions>
-
-                                                <DockPanel Grid.Row="0" Margin="0,0,0,3">
-                                                    <TextBlock Text="{Binding DisplayName}"
-                                                               FontSize="11" FontWeight="SemiBold"
+                                            <Grid RowDefinitions="Auto,Auto">
+                                                <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                                                    <TextBlock Grid.Column="0"
+                                                               Text="{Binding DisplayName}"
+                                                               FontSize="10.5" FontWeight="SemiBold"
                                                                Foreground="#E2E8F0"
-                                                               TextTrimming="CharacterEllipsis"
-                                                               MaxWidth="195"/>
-                                                    <TextBlock Text="{Binding VolumeText}"
-                                                               FontSize="11" FontWeight="Bold"
-                                                               Foreground="#38BDF8"
-                                                               HorizontalAlignment="Right"/>
-                                                </DockPanel>
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Grid.Column="1"
+                                                               Text="{Binding VolumeText}"
+                                                               FontSize="10.5" FontWeight="Bold"
+                                                               Foreground="#38BDF8"/>
+                                                </Grid>
 
-                                                <Grid Grid.Row="1">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="48"/>
-                                                    </Grid.ColumnDefinitions>
-
+                                                <Grid Grid.Row="1" ColumnDefinitions="Auto,*,42">
                                                     <CheckBox Grid.Column="0"
+                                                              Margin="0,0,6,0"
                                                               Content="Mute"
                                                               IsChecked="{Binding IsMuted, Mode=TwoWay}"
-                                                              FontSize="10.5"
-                                                              Margin="0,0,6,0"/>
+                                                              FontSize="10"/>
 
                                                     <Slider Grid.Column="1"
                                                             Minimum="0" Maximum="100"
@@ -544,10 +490,11 @@
                                                             VerticalAlignment="Center"/>
 
                                                     <ProgressBar Grid.Column="2"
+                                                                 Margin="6,0,0,0"
                                                                  Minimum="0" Maximum="1"
                                                                  Value="{Binding PeakLevel, Mode=OneWay}"
-                                                                 Height="7"
-                                                                 Margin="6,0,0,0"
+                                                                 Height="6"
+                                                                 VerticalAlignment="Center"
                                                                  Background="#1E293B"
                                                                  Foreground="#10B981"/>
                                                 </Grid>
@@ -561,38 +508,29 @@
 
                     <!-- Dual EQ Engine Configuration Box -->
                     <Border Grid.Row="2" Background="{StaticResource BgCard}" CornerRadius="6" Padding="8,6">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,4">
-                                <TextBlock Text="DUAL EQ ENGINE BRIDGE" FontSize="10.5" FontWeight="Bold" Foreground="#F59E0B" VerticalAlignment="Center"/>
-                                <Button Content="Open EQ Config Folder"
+                        <StackPanel Spacing="4">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="DUAL EQ ENGINE BRIDGE" FontSize="10.5" FontWeight="Bold" Foreground="#F59E0B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <Button Grid.Column="1" Content="Open EQ Folder"
                                         Click="BtnOpenApoFolder_Click"
-                                        HorizontalAlignment="Right"
                                         Padding="7,2"
-                                        FontSize="10.5"/>
-                            </DockPanel>
-
-                            <Grid Margin="0,2">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="52"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="DSP In:" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
-                                <ComboBox x:Name="CmbDspInput" Grid.Column="1" FontSize="10.5" ToolTip.Tip="Select input/monitor device for internal C# DSP routing"/>
+                                        FontSize="10"/>
                             </Grid>
 
-                            <Grid Margin="0,2,0,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="52"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
+                            <Grid ColumnDefinitions="48,*">
+                                <TextBlock Grid.Column="0" Text="DSP In:" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="CmbDspInput" Grid.Column="1" HorizontalAlignment="Stretch" FontSize="10.5" ToolTip.Tip="Select input/monitor device for internal C# DSP routing"/>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="48,*,Auto">
                                 <TextBlock Grid.Column="0" Text="DSP Out:" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
-                                <ComboBox x:Name="CmbDspOutput" Grid.Column="1" FontSize="10.5" Margin="0,0,6,0"/>
+                                <ComboBox x:Name="CmbDspOutput" Grid.Column="1" HorizontalAlignment="Stretch" FontSize="10.5"/>
                                 <Button x:Name="BtnToggleDspRoute"
+                                        Margin="6,0,0,0"
                                         Grid.Column="2"
                                         Content="Start Route"
                                         Click="BtnToggleDspRoute_Click"
-                                        Padding="8,2"
+                                        Padding="8,3"
                                         FontSize="10.5"/>
                             </Grid>
                         </StackPanel>
@@ -603,17 +541,19 @@
 
         <!-- ======================= ROW 3: STATUS FOOTER ======================= -->
         <Border Grid.Row="3" Margin="2,6,2,0">
-            <DockPanel>
-                <TextBlock x:Name="TxtStatusLeft"
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0"
+                           x:Name="TxtStatusLeft"
                            Text="Equalizer Engine: Both (System EQ + Internal C# 12-Stage BiQuad DSP)"
-                           FontSize="11"
-                           Foreground="#94A3B8"/>
-                <TextBlock x:Name="TxtStatusRight"
+                           FontSize="10.5"
+                           Foreground="#94A3B8"
+                           TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="1"
+                           x:Name="TxtStatusRight"
                            Text="4096-pt FFT | 60 FPS SkiaSharp (Linux + Windows)"
-                           FontSize="11"
-                           Foreground="#64748B"
-                           HorizontalAlignment="Right"/>
-            </DockPanel>
+                           FontSize="10.5"
+                           Foreground="#64748B"/>
+            </Grid>
         </Border>
     </Grid>
 </Window>

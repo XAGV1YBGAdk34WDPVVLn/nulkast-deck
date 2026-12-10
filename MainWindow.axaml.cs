@@ -667,8 +667,8 @@ public partial class MainWindow : Window
 
         _dspRouter.ToggleTestSynth(outDev, linuxSinkId);
         BtnTestSynth.Content = _dspRouter.IsTestSynthPlaying
-            ? "■ Stop Built-in DSP Synth Groove"
-            : "▶ Test Internal DSP Synth Groove";
+            ? "■ Stop Synth"
+            : "▶ Test Synth";
         BtnTestSynth.Background = _dspRouter.IsTestSynthPlaying
             ? new SolidColorBrush(Color.FromRgb(124, 58, 237))
             : new SolidColorBrush(Color.FromRgb(30, 27, 75));
