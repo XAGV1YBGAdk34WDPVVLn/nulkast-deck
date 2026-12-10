@@ -102,7 +102,7 @@ public class AudioAnalysisEngine : IDisposable
     private double _smoothedDomFreq = 100.0;
 
     // Extended musical & transient analysis state
-    private readonly float[] _prevBins = new float[NumBins];
+    private readonly float[] _prevLinearBins = new float[NumBins];
     private readonly float[] _smoothedChroma = new float[12];
     private readonly float[] _rawChroma = new float[12];
     private float _rollingKickFlux = 0.02f;
@@ -485,14 +485,19 @@ public class AudioAnalysisEngine : IDisposable
 
             float activeVal = ApplyEqToVisuals ? normPost : normRaw;
 
-            // Half-wave rectified spectral flux for 3-band transient onset detection
-            float diff = activeVal - _prevBins[b];
-            _prevBins[b] = activeVal;
-            if (diff > 0f)
+            // Linear perceptual amplitude (uncompressed, unlike dB RTA) for true musical energy & drum onset detection
+            float linBase = maxMidMag * (ApplyEqToVisuals ? (float)eqLinear : 1f) * gain;
+            float bandBoost = fCenter <= 135.0 ? 15.0f : (fCenter <= 2800.0 ? 26.0f : 42.0f);
+            float linearVal = Math.Clamp(linBase * bandBoost, 0f, 1.8f);
+
+            // Half-wave rectified LINEAR spectral flux for crisp percussive Kick / Snare / Hi-Hat onsets
+            float linDiff = linearVal - _prevLinearBins[b];
+            _prevLinearBins[b] = linearVal;
+            if (linDiff > 0f)
             {
-                if (fCenter <= 135.0) { kickFluxSum += diff; kickFluxCount++; }
-                else if (fCenter >= 220.0 && fCenter <= 3200.0) { snareFluxSum += diff; snareFluxCount++; }
-                else if (fCenter >= 5800.0) { hatFluxSum += diff; hatFluxCount++; }
+                if (fCenter >= 32.0 && fCenter <= 120.0) { kickFluxSum += linDiff; kickFluxCount++; }
+                else if (fCenter >= 220.0 && fCenter <= 2600.0) { snareFluxSum += linDiff; snareFluxCount++; }
+                else if (fCenter >= 5800.0) { hatFluxSum += linDiff; hatFluxCount++; }
             }
 
             float prev = _smoothedBins[b];
@@ -517,9 +522,10 @@ public class AudioAnalysisEngine : IDisposable
                 domBin = b;
             }
 
-            if (fCenter <= 150.0) { bassSum += smoothed; bassCount++; }
-            else if (fCenter <= 2800.0) { midSum += smoothed; midCount++; }
-            else { highSum += smoothed; highCount++; }
+            // Use linear amplitude (not compressed dB!) for Bass/Mid/High energy so quiet pads don't read 70% Bass
+            if (fCenter <= 135.0) { bassSum += linearVal; bassCount++; }
+            else if (fCenter <= 2800.0) { midSum += linearVal; midCount++; }
+            else { highSum += linearVal; highCount++; }
 
             // Spectral centroid & stereo width accumulators
             float bNorm = (float)b / (NumBins - 1);
@@ -537,9 +543,12 @@ public class AudioAnalysisEngine : IDisposable
             }
         }
 
-        _bassEnergy = bassCount > 0 ? bassSum / bassCount : 0f;
-        _midEnergy = midCount > 0 ? midSum / midCount : 0f;
-        _highEnergy = highCount > 0 ? highSum / highCount : 0f;
+        float rawBass = bassCount > 0 ? Math.Clamp(bassSum / bassCount, 0f, 1.2f) : 0f;
+        float rawMid = midCount > 0 ? Math.Clamp(midSum / midCount, 0f, 1.2f) : 0f;
+        float rawHigh = highCount > 0 ? Math.Clamp(highSum / highCount, 0f, 1.2f) : 0f;
+        _bassEnergy = _bassEnergy + (rawBass - _bassEnergy) * (rawBass > _bassEnergy ? 0.65f : 0.22f);
+        _midEnergy = _midEnergy + (rawMid - _midEnergy) * (rawMid > _midEnergy ? 0.60f : 0.22f);
+        _highEnergy = _highEnergy + (rawHigh - _highEnergy) * (rawHigh > _highEnergy ? 0.65f : 0.25f);
 
         // Normalize & smooth 12-semitone Chromagram
         float maxChroma = 0.001f;
@@ -564,7 +573,7 @@ public class AudioAnalysisEngine : IDisposable
             : 0.15f;
         _smoothedStereoWidth += (rawStereo - _smoothedStereoWidth) * 0.16f;
 
-        // 3-Band Spectral Flux Onset Detection (Kick / Snare / Hi-Hat)
+        // 3-Band Linear Spectral Flux Onset Detection (Kick / Snare / Hi-Hat)
         DateTime nowUtc = DateTime.UtcNow;
         float kickFlux = kickFluxCount > 0 ? kickFluxSum / kickFluxCount : 0f;
         float snareFlux = snareFluxCount > 0 ? snareFluxSum / snareFluxCount : 0f;
@@ -574,61 +583,61 @@ public class AudioAnalysisEngine : IDisposable
         _rollingSnareFlux = _rollingSnareFlux * 0.90f + snareFlux * 0.10f;
         _rollingHatFlux = _rollingHatFlux * 0.88f + hatFlux * 0.12f;
 
-        float sensFactor = Math.Clamp(1.68f - beatSensitivity * 0.44f, 0.85f, 1.62f);
+        float sensFactor = Math.Clamp(2.10f - beatSensitivity * 0.55f, 1.15f, 2.00f);
         bool isKick = false;
-        if (kickFlux > Math.Max(0.018f, _rollingKickFlux * sensFactor) &&
-            _bassEnergy > 0.07f &&
-            (nowUtc - _lastKickTime).TotalMilliseconds > 140)
+        if (kickFlux > Math.Max(0.032f, _rollingKickFlux * sensFactor) &&
+            rawBass > 0.12f &&
+            (nowUtc - _lastKickTime).TotalMilliseconds > 150)
         {
             isKick = true;
             _lastKickTime = nowUtc;
-            _kickPulse = Math.Clamp(0.50f + kickFlux * 4.8f * beatSensitivity, 0.50f, 1.35f);
+            _kickPulse = Math.Clamp(0.45f + kickFlux * 3.8f * beatSensitivity, 0.45f, 1.35f);
         }
         else
         {
-            _kickPulse *= 0.84f;
+            _kickPulse *= 0.82f;
         }
 
         bool isSnare = false;
-        if (snareFlux > Math.Max(0.016f, _rollingSnareFlux * (sensFactor + 0.10f)) &&
-            _midEnergy > 0.05f &&
-            (nowUtc - _lastSnareTime).TotalMilliseconds > 120)
+        if (snareFlux > Math.Max(0.025f, _rollingSnareFlux * (sensFactor + 0.10f)) &&
+            rawMid > 0.08f &&
+            (nowUtc - _lastSnareTime).TotalMilliseconds > 125)
         {
             isSnare = true;
             _lastSnareTime = nowUtc;
-            _snarePulse = Math.Clamp(0.45f + snareFlux * 5.2f * beatSensitivity, 0.45f, 1.30f);
+            _snarePulse = Math.Clamp(0.42f + snareFlux * 4.2f * beatSensitivity, 0.42f, 1.30f);
         }
         else
         {
-            _snarePulse *= 0.80f;
+            _snarePulse *= 0.78f;
         }
 
         bool isHat = false;
-        if (hatFlux > Math.Max(0.012f, _rollingHatFlux * (sensFactor + 0.06f)) &&
-            _highEnergy > 0.035f &&
+        if (hatFlux > Math.Max(0.018f, _rollingHatFlux * (sensFactor + 0.06f)) &&
+            rawHigh > 0.05f &&
             (nowUtc - _lastHatTime).TotalMilliseconds > 80)
         {
             isHat = true;
             _lastHatTime = nowUtc;
-            _hatPulse = Math.Clamp(0.38f + hatFlux * 5.6f * beatSensitivity, 0.38f, 1.25f);
+            _hatPulse = Math.Clamp(0.35f + hatFlux * 4.5f * beatSensitivity, 0.35f, 1.25f);
         }
         else
         {
-            _hatPulse *= 0.78f;
+            _hatPulse *= 0.76f;
         }
 
-        // Beat detection on Sub-Bass / Kick energy (deduplicated against kick onset so beats never double-fire 16ms apart)
-        _rollingBassAvg = _rollingBassAvg * 0.94f + _bassEnergy * 0.06f;
-        float threshold = Math.Max(0.14f, _rollingBassAvg * (1.75f - beatSensitivity * 0.45f));
+        // Beat detection on linear Sub-Bass energy (deduplicated against kick onset)
+        _rollingBassAvg = _rollingBassAvg * 0.93f + rawBass * 0.07f;
+        float threshold = Math.Max(0.18f, _rollingBassAvg * (1.85f - beatSensitivity * 0.45f));
         bool isBeat = false;
-        if (_bassEnergy > threshold &&
+        if (rawBass > threshold &&
             !isKick &&
-            (nowUtc - _lastBeatTime).TotalMilliseconds > 170 &&
-            (nowUtc - _lastKickTime).TotalMilliseconds > 120)
+            (nowUtc - _lastBeatTime).TotalMilliseconds > 175 &&
+            (nowUtc - _lastKickTime).TotalMilliseconds > 130)
         {
             isBeat = true;
             _lastBeatTime = nowUtc;
-            _beatPulse = Math.Clamp((_bassEnergy - _rollingBassAvg) * 2.4f * beatSensitivity, 0.35f, 1.3f);
+            _beatPulse = Math.Clamp((rawBass - _rollingBassAvg) * 2.6f * beatSensitivity, 0.35f, 1.3f);
             isKick = true;
             _lastKickTime = nowUtc;
             _kickPulse = Math.Max(_kickPulse, _beatPulse);
@@ -641,7 +650,7 @@ public class AudioAnalysisEngine : IDisposable
         }
         else
         {
-            _beatPulse *= 0.84f;
+            _beatPulse *= 0.82f;
         }
 
         // Derive smooth Chladni standing-wave harmonic modes (m, n) from top 2 active pitch classes
