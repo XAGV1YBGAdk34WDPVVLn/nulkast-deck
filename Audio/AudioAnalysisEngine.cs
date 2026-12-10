@@ -435,8 +435,8 @@ public class AudioAnalysisEngine : IDisposable
         float bassSum = 0f, midSum = 0f, highSum = 0f;
         int bassCount = 0, midCount = 0, highCount = 0;
 
-        float rawSubSum = 0f;
-        int rawSubCount = 0;
+        float rawSubSum = 0f, rawMidSum = 0f;
+        int rawSubCount = 0, rawMidCount = 0;
         float kickFluxSum = 0f, snareFluxSum = 0f, hatFluxSum = 0f;
         int kickFluxCount = 0, snareFluxCount = 0, hatFluxCount = 0;
         float centroidNum = 0f, centroidDen = 0f;
@@ -489,12 +489,17 @@ public class AudioAnalysisEngine : IDisposable
 
             float activeVal = ApplyEqToVisuals ? normPost : normRaw;
 
-            // Pure PRE-EQ, UN-GAINED raw sub-bass (35-95 Hz) for rock-solid drum kick detection
-            // Completely immune to EQ presets (e.g. Bass Boost +13dB) and Visual Gain slider!
-            if (fCenter >= 35.0 && fCenter <= 95.0)
+            // Pure PRE-EQ, UN-GAINED raw sub-kick (35-85 Hz) vs raw mids (220-2400 Hz)
+            // Completely immune to EQ presets, Visual Gain slider, and broadband vocal/chord swells!
+            if (fCenter >= 35.0 && fCenter <= 85.0)
             {
                 rawSubSum += maxMidMag;
                 rawSubCount++;
+            }
+            else if (fCenter >= 220.0 && fCenter <= 2400.0)
+            {
+                rawMidSum += maxMidMag;
+                rawMidCount++;
             }
 
             // Linear perceptual amplitude (uncompressed, unlike dB RTA) for true musical energy & snare/hat detection
@@ -585,24 +590,26 @@ public class AudioAnalysisEngine : IDisposable
             : 0.15f;
         _smoothedStereoWidth += (rawStereo - _smoothedStereoWidth) * 0.16f;
 
-        // Pure PRE-EQ, UN-GAINED Hard-Kick Detector (35-95 Hz):
-        // Immune to EQ Bass Boost presets, Visual Gain slider, ambient noise, and slow synth swells!
+        // Pure PRE-EQ, UN-GAINED Hard-Kick Detector (35-85 Hz + sub-over-mid dominance):
+        // Immune to EQ Bass Boost presets, Visual Gain slider, ambient noise, and broadband vocal/chord hits!
         DateTime nowUtc = DateTime.UtcNow;
         float rawSub = rawSubCount > 0 ? rawSubSum / rawSubCount : 0f;
+        float rawMidUnscaled = rawMidCount > 0 ? rawMidSum / rawMidCount : 0f;
         float rawSubJump = Math.Max(0f, rawSub - _prevRawSub);
         _prevRawSub = rawSub;
         _slowRawSub = _slowRawSub * 0.94f + rawSub * 0.06f;
 
-        float kickRatioThresh = Math.Clamp(2.25f - beatSensitivity * 0.50f, 1.35f, 2.15f);
+        float kickRatioThresh = Math.Clamp(2.35f - beatSensitivity * 0.45f, 1.50f, 2.25f);
         bool isKick = false;
-        if (rawSub >= 0.022f &&
-            rawSubJump >= 0.0085f &&
-            rawSub > Math.Max(0.022f, _slowRawSub * kickRatioThresh) &&
-            (nowUtc - _lastKickTime).TotalMilliseconds > 180)
+        if (rawSub >= 0.026f &&
+            rawSubJump >= 0.011f &&
+            rawSub > rawMidUnscaled * 1.35f &&
+            rawSub > Math.Max(0.026f, _slowRawSub * kickRatioThresh) &&
+            (nowUtc - _lastKickTime).TotalMilliseconds > 185)
         {
             isKick = true;
             _lastKickTime = nowUtc;
-            _kickPulse = Math.Clamp(0.60f + (rawSubJump / 0.015f) * 0.55f * beatSensitivity, 0.60f, 1.40f);
+            _kickPulse = Math.Clamp(0.60f + (rawSubJump / 0.016f) * 0.55f * beatSensitivity, 0.60f, 1.40f);
         }
         else
         {
