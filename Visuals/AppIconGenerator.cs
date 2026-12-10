@@ -3,7 +3,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using SkiaSharp;
 
-namespace SonicDeck.Visuals;
+namespace NulKastDeck.Visuals;
 
 public static class AppIconGenerator
 {

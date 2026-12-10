@@ -1,7 +1,7 @@
 using System.Numerics;
-using SonicDeck.Models;
+using NulKastDeck.Models;
 
-namespace SonicDeck.Audio.Dsp;
+namespace NulKastDeck.Audio.Dsp;
 
 public struct BiquadCoeffs
 {

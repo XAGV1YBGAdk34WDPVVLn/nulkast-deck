@@ -5,12 +5,12 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
-using SonicDeck.Audio;
-using SonicDeck.Audio.Dsp;
-using SonicDeck.Models;
-using SonicDeck.Visuals;
+using NulKastDeck.Audio;
+using NulKastDeck.Audio.Dsp;
+using NulKastDeck.Models;
+using NulKastDeck.Visuals;
 
-namespace SonicDeck;
+namespace NulKastDeck;
 
 public partial class VisualizerPopoutWindow : Window
 {
@@ -188,6 +188,10 @@ public partial class VisualizerPopoutWindow : Window
             case Key.D5:
             case Key.NumPad5:
                 SelectMode(VisualizerMode.EventHorizon);
+                break;
+            case Key.D6:
+            case Key.NumPad6:
+                SelectMode(VisualizerMode.HyperdriveVortex);
                 break;
 
             case Key.T:

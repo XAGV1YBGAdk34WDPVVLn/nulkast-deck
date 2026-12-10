@@ -1,8 +1,8 @@
 using System.Threading.Tasks;
 using SkiaSharp;
-using SonicDeck.Audio;
+using NulKastDeck.Audio;
 
-namespace SonicDeck.Visuals;
+namespace NulKastDeck.Visuals;
 
 /// <summary>
 /// Flagship Space Visualization Engine ("Event Horizon"):

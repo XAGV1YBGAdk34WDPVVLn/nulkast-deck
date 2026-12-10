@@ -1,8 +1,8 @@
 using System.IO;
 using System.Windows;
-using SonicDeck.Visuals;
+using NulKastDeck.Visuals;
 
-namespace SonicDeck;
+namespace NulKastDeck;
 
 public partial class App : Application
 {
@@ -14,7 +14,7 @@ public partial class App : Application
         {
             if (e.Args.Contains("--generate-icon"))
             {
-                string icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "sonicdeck.ico");
+                string icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "nulkast-deck.ico");
                 AppIconGenerator.WriteMultiSizeIcoFile(icoPath);
                 Shutdown(0);
                 return;
@@ -35,7 +35,7 @@ public partial class App : Application
                 File.WriteAllText(logPath, ex.ToString());
             }
             catch { }
-            MessageBox.Show(ex.ToString(), "SonicDeck Startup Error");
+            MessageBox.Show(ex.ToString(), "NulKast-Deck Startup Error");
             Shutdown(1);
         }
     }

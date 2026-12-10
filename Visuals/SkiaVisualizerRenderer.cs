@@ -1,14 +1,15 @@
 using SkiaSharp;
-using SonicDeck.Audio;
-using SonicDeck.Audio.Dsp;
-using SonicDeck.Models;
+using NulKastDeck.Audio;
+using NulKastDeck.Audio.Dsp;
+using NulKastDeck.Models;
 
-namespace SonicDeck.Visuals;
+namespace NulKastDeck.Visuals;
 
 public class SkiaVisualizerRenderer : IDisposable
 {
     private readonly CymaticSingularityEngine _cymaticEngine = new();
     private readonly EventHorizonEngine _eventHorizonEngine = new();
+    private readonly HyperdriveVortexEngine _hyperdriveEngine = new();
     private float _phaseTime;
 
     public VisualizerMode Mode { get; set; } = VisualizerMode.StudioRtaEq;
@@ -39,7 +40,7 @@ public class SkiaVisualizerRenderer : IDisposable
         _phaseTime += 0.016f + snap.BassEnergy * 0.035f;
         ThemePalette pal = VisualizerPalettes.GetPalette(Theme, _phaseTime);
 
-        if (Mode is not (VisualizerMode.CymaticSingularity or VisualizerMode.EventHorizon))
+        if (Mode is not (VisualizerMode.CymaticSingularity or VisualizerMode.EventHorizon or VisualizerMode.HyperdriveVortex))
         {
             DrawBackground(canvas, width, height, pal, snap);
         }
@@ -99,6 +100,21 @@ public class SkiaVisualizerRenderer : IDisposable
 
             case VisualizerMode.EventHorizon:
                 _eventHorizonEngine.Render(
+                    canvas,
+                    width,
+                    height,
+                    snap,
+                    pal,
+                    GlowIntensity,
+                    BeatFlashIntensity,
+                    BandCount,
+                    ShowMirrorReflection);
+                if (ShowEqCurveOverlay)
+                    DrawInteractiveEqCurve(canvas, plotRect, eqChain, bands, pal);
+                break;
+
+            case VisualizerMode.HyperdriveVortex:
+                _hyperdriveEngine.Render(
                     canvas,
                     width,
                     height,
@@ -965,7 +981,7 @@ public class SkiaVisualizerRenderer : IDisposable
         canvas.DrawPath(xyPath, xyPaint);
     }
 
-    private static void DrawHudOverlay(
+    private void DrawHudOverlay(
         SKCanvas canvas,
         int w,
         int h,
@@ -993,6 +1009,9 @@ public class SkiaVisualizerRenderer : IDisposable
                 (!string.IsNullOrEmpty(snap.DetectedChordLabel) ? $"   CHORD {snap.DetectedChordLabel}" : ""),
             VisualizerMode.EventHorizon =>
                 $"   STEREO {snap.StereoWidth * 100:00}%   WARP {(1.0f + snap.BassEnergy * 2.5f + snap.KickPulse * 2.0f):0.0}c" +
+                (!string.IsNullOrEmpty(snap.DetectedChordLabel) ? $"   CHORD {snap.DetectedChordLabel}" : ""),
+            VisualizerMode.HyperdriveVortex =>
+                $"   STEREO {snap.StereoWidth * 100:00}%   VELOCITY {_hyperdriveEngine.CurrentWarpFactor:0.0}x" +
                 (!string.IsNullOrEmpty(snap.DetectedChordLabel) ? $"   CHORD {snap.DetectedChordLabel}" : ""),
             _ => ""
         };
@@ -1063,5 +1082,6 @@ public class SkiaVisualizerRenderer : IDisposable
     {
         _cymaticEngine.Dispose();
         _eventHorizonEngine.Dispose();
+        _hyperdriveEngine.Dispose();
     }
 }

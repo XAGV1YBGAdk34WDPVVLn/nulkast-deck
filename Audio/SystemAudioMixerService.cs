@@ -4,9 +4,9 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
-using SonicDeck.Audio.EqEngines;
+using NulKastDeck.Audio.EqEngines;
 
-namespace SonicDeck.Audio;
+namespace NulKastDeck.Audio;
 
 public class AppAudioSessionViewModel : INotifyPropertyChanged
 {

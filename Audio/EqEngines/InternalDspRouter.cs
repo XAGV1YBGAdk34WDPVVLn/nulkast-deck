@@ -1,8 +1,8 @@
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
-using SonicDeck.Audio.Dsp;
+using NulKastDeck.Audio.Dsp;
 
-namespace SonicDeck.Audio.EqEngines;
+namespace NulKastDeck.Audio.EqEngines;
 
 public class AudioDeviceItem
 {

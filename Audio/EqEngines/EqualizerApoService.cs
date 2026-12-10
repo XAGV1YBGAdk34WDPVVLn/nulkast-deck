@@ -1,14 +1,14 @@
 using System.Globalization;
 using System.IO;
 using System.Text;
-using SonicDeck.Models;
+using NulKastDeck.Models;
 
-namespace SonicDeck.Audio.EqEngines;
+namespace NulKastDeck.Audio.EqEngines;
 
 public class EqualizerApoService
 {
     private const string DefaultApoConfigDir = @"C:\Program Files\EqualizerAPO\config";
-    private const string SonicDeckIncludeFile = "sonicdeck_eq.txt";
+    private const string NulKastDeckIncludeFile = "nulkast_deck_eq.txt";
 
     private string _configDir;
     private DateTime _lastWriteTime = DateTime.MinValue;
@@ -31,7 +31,7 @@ public class EqualizerApoService
 
     public bool IsApoInstalled { get; private set; }
     public string ConfigDirectory => _configDir;
-    public string ActiveIncludeFilePath => Path.Combine(_configDir, SonicDeckIncludeFile);
+    public string ActiveIncludeFilePath => Path.Combine(_configDir, NulKastDeckIncludeFile);
     public string StatusMessage { get; private set; } = "Ready";
 
     public void SetCustomDirectory(string path)
@@ -57,7 +57,7 @@ public class EqualizerApoService
         var sb = new StringBuilder();
         var inv = CultureInfo.InvariantCulture;
 
-        sb.AppendLine("# SonicDeck Live System Equalizer Profile");
+        sb.AppendLine("# NulKast-Deck Live System Equalizer Profile");
         sb.AppendLine($"# Updated: {DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}");
 
         if (!isEnabled)
@@ -128,13 +128,13 @@ public class EqualizerApoService
                 string content = BuildApoConfigContent(isEnabled, preampDb, bassBoostDb, trebleTiltDb, globalQ, balance, bands);
                 File.WriteAllText(ActiveIncludeFilePath, content, Encoding.UTF8);
 
-                // Ensure main config.txt includes sonicdeck_eq.txt
+                // Ensure main config.txt includes nulkast_deck_eq.txt
                 string mainConfigPath = Path.Combine(_configDir, "config.txt");
-                string includeLine = $"Include: {SonicDeckIncludeFile}";
+                string includeLine = $"Include: {NulKastDeckIncludeFile}";
                 if (File.Exists(mainConfigPath))
                 {
                     string existing = File.ReadAllText(mainConfigPath);
-                    if (!existing.Contains(SonicDeckIncludeFile, StringComparison.OrdinalIgnoreCase))
+                    if (!existing.Contains(NulKastDeckIncludeFile, StringComparison.OrdinalIgnoreCase))
                     {
                         File.AppendAllText(mainConfigPath, Environment.NewLine + includeLine + Environment.NewLine);
                     }

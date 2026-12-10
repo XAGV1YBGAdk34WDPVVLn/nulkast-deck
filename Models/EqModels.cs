@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
-namespace SonicDeck.Models;
+namespace NulKastDeck.Models;
 
 public enum EqEngineMode
 {

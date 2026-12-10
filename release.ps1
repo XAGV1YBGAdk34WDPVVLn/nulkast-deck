@@ -1,20 +1,20 @@
 <#
 .SYNOPSIS
-    End-to-end build, publish, Windows registration, optional Git commit/push, and relaunch pipeline for SonicDeck.
+    End-to-end build, publish, Windows registration, optional Git commit/push, and relaunch pipeline for NulKast-Deck.
 
 .DESCRIPTION
-    Performs the full SonicDeck release cycle automatically:
+    Performs the full NulKast-Deck release cycle automatically:
       1. Locates dotnet SDK automatically (PATH, %USERPROFILE%\.dotnet, Program Files).
       2. Verifies a clean Release build BEFORE stopping the currently running app.
-      3. Gracefully stops any running SonicDeck process so publish\SonicDeck.exe is unlocked.
-      4. Publishes self-contained win-x64 build to .\publish\.
-      5. Ensures Windows App Paths (Win+R -> 'sonicdeck') and Start Menu shortcut point to publish\SonicDeck.exe.
+      3. Gracefully stops any running NulKast-Deck (or legacy SonicDeck) process so executables are unlocked.
+      4. Publishes self-contained win-x64 build to .\publish\ and installs to %LOCALAPPDATA%\Programs\NulKast-Deck\.
+      5. Ensures Windows App Paths (Win+R -> 'nulkast-deck') and Start Menu shortcut point to NulKast-Deck.exe.
       6. Optionally commits (-Commit "message") and pushes (-Push) via git or wsl git.
-      7. Relaunches publish\SonicDeck.exe unless -NoLaunch is specified.
+      7. Relaunches NulKast-Deck.exe unless -NoLaunch is specified.
 
 .EXAMPLE
     .\release.ps1
-    .\release.ps1 -Commit "Update Event Horizon shader" -Push
+    .\release.ps1 -Commit "Update visualizer engine" -Push
     .\release.ps1 -NoLaunch
 #>
 [CmdletBinding()]
@@ -27,10 +27,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$csproj   = Join-Path $repoRoot "SonicDeck.csproj"
-$pubDir   = Join-Path $repoRoot "publish"
-$pubExe   = Join-Path $pubDir "SonicDeck.exe"
+$repoRoot   = Split-Path -Parent $MyInvocation.MyCommand.Path
+$csproj     = Join-Path $repoRoot "NulKastDeck.csproj"
+$pubDir     = Join-Path $repoRoot "publish"
+$pubExe     = Join-Path $pubDir "NulKast-Deck.exe"
+$installDir = Join-Path $env:LOCALAPPDATA "Programs\NulKast-Deck"
+$installExe = Join-Path $installDir "NulKast-Deck.exe"
 
 function Resolve-Dotnet {
     $cmd = Get-Command dotnet -ErrorAction SilentlyContinue
@@ -64,9 +66,7 @@ function Invoke-Git {
 
     $wsl = Get-Command wsl -ErrorAction SilentlyContinue
     if ($wsl) {
-        $drive   = $repoRoot.Substring(0, 1).ToLowerInvariant()
-        $rest    = $repoRoot.Substring(2).Replace('\', '/')
-        $wslPath = "/mnt/$drive$rest"
+        $wslPath = & $wsl.Source -e wslpath -u "$repoRoot"
         $escapedArgs = ($GitArgs | ForEach-Object { "'" + $_.Replace("'", "'""'""'") + "'" }) -join ' '
         & $wsl.Source -e bash -lc "cd '$wslPath' && git $escapedArgs"
         if ($LASTEXITCODE -ne 0) { throw "wsl git failed with exit code $LASTEXITCODE" }
@@ -77,7 +77,7 @@ function Invoke-Git {
 }
 
 Write-Host ""
-Write-Host "=== SonicDeck End-to-End Release Pipeline ===" -ForegroundColor Cyan
+Write-Host "=== NulKast-Deck End-to-End Release Pipeline ===" -ForegroundColor Cyan
 
 # 1. Locate dotnet
 $dotnet = Resolve-Dotnet
@@ -87,25 +87,24 @@ Write-Host "[1/6] Using dotnet: $dotnet" -ForegroundColor DarkGray
 Write-Host "[2/6] Verifying Release build..." -ForegroundColor Yellow
 & $dotnet build $csproj -c Release --nologo
 if ($LASTEXITCODE -ne 0) {
-    throw "Release build failed. Aborting publish so your running SonicDeck remains intact."
+    throw "Release build failed. Aborting publish so your running NulKast-Deck remains intact."
 }
 
-# 3. Stop any running SonicDeck instances to release file locks on publish\SonicDeck.exe
-$running = Get-Process -Name "SonicDeck" -ErrorAction SilentlyContinue
+# 3. Stop any running NulKast-Deck or legacy SonicDeck instances
+$running = Get-Process -Name "NulKast-Deck", "SonicDeck" -ErrorAction SilentlyContinue
 if ($running) {
-    Write-Host "[3/6] Stopping running SonicDeck process(es)..." -ForegroundColor Yellow
+    Write-Host "[3/6] Stopping running NulKast-Deck process(es)..." -ForegroundColor Yellow
     $running | Stop-Process -Force -ErrorAction SilentlyContinue
-    # Wait briefly until executable handle is completely released
     for ($i = 0; $i -lt 20; $i++) {
-        if (-not (Get-Process -Name "SonicDeck" -ErrorAction SilentlyContinue)) { break }
+        if (-not (Get-Process -Name "NulKast-Deck", "SonicDeck" -ErrorAction SilentlyContinue)) { break }
         Start-Sleep -Milliseconds 150
     }
     Start-Sleep -Milliseconds 250
 } else {
-    Write-Host "[3/6] No running SonicDeck process detected." -ForegroundColor DarkGray
+    Write-Host "[3/6] No running NulKast-Deck process detected." -ForegroundColor DarkGray
 }
 
-# 4. Publish self-contained win-x64 build
+# 4. Publish self-contained win-x64 build and sync to native Windows install folder
 Write-Host "[4/6] Publishing self-contained win-x64 to .\publish\..." -ForegroundColor Yellow
 & $dotnet publish $csproj -c Release -r win-x64 --self-contained true -o $pubDir --nologo
 if ($LASTEXITCODE -ne 0) {
@@ -115,22 +114,34 @@ if (-not (Test-Path $pubExe)) {
     throw "Expected published binary not found at $pubExe"
 }
 
-# 5. Keep Windows Start -> Run ('sonicdeck') and Start Menu shortcut synced
-if (-not $SkipShortcutSync) {
-    Write-Host "[5/6] Syncing Windows App Paths (Win+R -> 'sonicdeck') & Start Menu shortcut..." -ForegroundColor Yellow
+Write-Host "      Syncing to $installDir..." -ForegroundColor DarkGray
+New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+Copy-Item -Path (Join-Path $pubDir "*") -Destination $installDir -Recurse -Force
 
-    $regPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\sonicdeck.exe"
-    New-Item -Path $regPath -Force | Out-Null
-    Set-ItemProperty -Path $regPath -Name "(Default)" -Value $pubExe
-    Set-ItemProperty -Path $regPath -Name "Path" -Value $pubDir
+# 5. Keep Windows Start -> Run ('nulkast-deck') and Start Menu shortcut synced
+if (-not $SkipShortcutSync) {
+    Write-Host "[5/6] Syncing Windows App Paths (Win+R -> 'nulkast-deck') & Start Menu shortcut..." -ForegroundColor Yellow
+
+    foreach ($alias in @("nulkast-deck.exe", "NulKast-Deck.exe")) {
+        $regPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\$alias"
+        New-Item -Path $regPath -Force | Out-Null
+        Set-ItemProperty -Path $regPath -Name "(Default)" -Value $installExe
+        Set-ItemProperty -Path $regPath -Name "Path" -Value $installDir
+    }
+
+    # Clean up legacy SonicDeck Start Menu shortcut & App Path if present
+    $legacyReg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\sonicdeck.exe"
+    if (Test-Path $legacyReg) { Remove-Item -Path $legacyReg -Recurse -Force -ErrorAction SilentlyContinue }
+    $legacyLnk = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\SonicDeck.lnk"
+    if (Test-Path $legacyLnk) { Remove-Item -Path $legacyLnk -Force -ErrorAction SilentlyContinue }
 
     $sh = New-Object -ComObject WScript.Shell
-    $lnkPath = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\SonicDeck.lnk"
+    $lnkPath = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\NulKast-Deck.lnk"
     $lnk = $sh.CreateShortcut($lnkPath)
-    $lnk.TargetPath = $pubExe
-    $lnk.WorkingDirectory = $pubDir
-    $lnk.IconLocation = "$pubExe,0"
-    $lnk.Description = "SonicDeck - System Audio Controller & Visualizer"
+    $lnk.TargetPath = $installExe
+    $lnk.WorkingDirectory = $installDir
+    $lnk.IconLocation = "$installExe,0"
+    $lnk.Description = "NulKast-Deck - System Audio Controller, Parametric EQ & Real-Time Visualizer"
     $lnk.Save()
 } else {
     Write-Host "[5/6] Skipping Windows shortcut sync (-SkipShortcutSync)." -ForegroundColor DarkGray
@@ -152,14 +163,14 @@ if (-not [string]::IsNullOrWhiteSpace($Commit)) {
     Write-Host "[6/6] Git step skipped (pass -Commit 'msg' and/or -Push to auto-commit/push)." -ForegroundColor DarkGray
 }
 
-# Relaunch published app
-$exeInfo = Get-Item $pubExe
+# Relaunch installed app
+$exeInfo = Get-Item $installExe
 Write-Host ""
-Write-Host "Published: $($exeInfo.FullName) ($($exeInfo.LastWriteTime))" -ForegroundColor Green
+Write-Host "Installed: $($exeInfo.FullName) ($($exeInfo.LastWriteTime))" -ForegroundColor Green
 
 if (-not $NoLaunch) {
-    Write-Host "Launching SonicDeck..." -ForegroundColor Cyan
-    Start-Process -FilePath $pubExe -WorkingDirectory $pubDir
+    Write-Host "Launching NulKast-Deck..." -ForegroundColor Cyan
+    Start-Process -FilePath $installExe -WorkingDirectory $installDir
 }
 
 Write-Host "Done!" -ForegroundColor Green

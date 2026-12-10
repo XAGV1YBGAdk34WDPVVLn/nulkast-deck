@@ -1,9 +1,9 @@
 using NAudio.CoreAudioApi;
 using NAudio.Dsp;
 using NAudio.Wave;
-using SonicDeck.Audio.Dsp;
+using NulKastDeck.Audio.Dsp;
 
-namespace SonicDeck.Audio;
+namespace NulKastDeck.Audio;
 
 public class AudioAnalysisSnapshot
 {

@@ -8,13 +8,13 @@ using System.Windows.Threading;
 using NAudio.CoreAudioApi;
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
-using SonicDeck.Audio;
-using SonicDeck.Audio.Dsp;
-using SonicDeck.Audio.EqEngines;
-using SonicDeck.Models;
-using SonicDeck.Visuals;
+using NulKastDeck.Audio;
+using NulKastDeck.Audio.Dsp;
+using NulKastDeck.Audio.EqEngines;
+using NulKastDeck.Models;
+using NulKastDeck.Visuals;
 
-namespace SonicDeck;
+namespace NulKastDeck;
 
 public partial class MainWindow : Window
 {

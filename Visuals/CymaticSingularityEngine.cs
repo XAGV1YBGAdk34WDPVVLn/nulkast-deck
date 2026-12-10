@@ -1,8 +1,8 @@
 using System.Threading.Tasks;
 using SkiaSharp;
-using SonicDeck.Audio;
+using NulKastDeck.Audio;
 
-namespace SonicDeck.Visuals;
+namespace NulKastDeck.Visuals;
 
 /// <summary>
 /// Flagship 4-Layer Audio Visualization Engine ("Cymatic Singularity"):

@@ -1,7 +1,7 @@
 using System.Windows.Media;
 using SkiaSharp;
 
-namespace SonicDeck.Visuals;
+namespace NulKastDeck.Visuals;
 
 public enum VisualizerMode
 {
@@ -9,7 +9,8 @@ public enum VisualizerMode
     WinampClassicLed,
     HarmonicOscilloscope,
     CymaticSingularity,
-    EventHorizon
+    EventHorizon,
+    HyperdriveVortex
 }
 
 public enum RtaDisplayStyle
@@ -91,7 +92,8 @@ public static class VisualizerPalettes
         new(VisualizerMode.WinampClassicLed, "2. Winamp Classic Segmented LED Bars"),
         new(VisualizerMode.HarmonicOscilloscope, "3. Harmonic Stereo Oscilloscope + XY Scope"),
         new(VisualizerMode.CymaticSingularity, "4. Cymatic Singularity (Harmonic Fluid + Stereo)"),
-        new(VisualizerMode.EventHorizon, "5. Event Horizon (Black Hole + Warp Nebula)")
+        new(VisualizerMode.EventHorizon, "5. Event Horizon (Black Hole + Warp Nebula)"),
+        new(VisualizerMode.HyperdriveVortex, "6. Hyperdrive Vortex (3D Kinetic Tunnel + Ribbons)")
     };
 
     public static IReadOnlyList<RtaStyleItem> RtaStyleItems { get; } = new List<RtaStyleItem>
